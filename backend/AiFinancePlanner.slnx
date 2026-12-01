@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AiFinancePlanner.Api/AiFinancePlanner.Api.csproj" />
+  <Project Path="AiFinancePlanner.Tests/AiFinancePlanner.Tests.csproj" />
+</Solution>

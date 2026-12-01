@@ -1,0 +1,105 @@
+import {
+  getLastSyncTime,
+  getOutboxItems,
+  loadLocalSnapshot,
+  removeOutboxItem,
+  saveLocalRecord,
+  setLastSyncTime,
+} from '../db/localDb';
+import type {
+  Bill,
+  DailyLimitOverride,
+  PaydayCycle,
+  SavingGoal,
+  SpendEntry,
+  UserSettings,
+} from '../types/models';
+
+const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5288';
+
+interface SyncServerResponse {
+  settings: UserSettings | null;
+  paydayCycles: PaydayCycle[];
+  spendEntries: SpendEntry[];
+  bills: Bill[];
+  savingGoals: SavingGoal[];
+  dailyLimitOverrides: DailyLimitOverride[];
+  serverTimestampUtc: string;
+}
+
+let inFlightSync: Promise<{ ok: boolean; message: string }> | null = null;
+
+export function syncWithServer(): Promise<{ ok: boolean; message: string }> {
+  if (inFlightSync) return inFlightSync;
+  inFlightSync = performSync().finally(() => {
+    inFlightSync = null;
+  });
+  return inFlightSync;
+}
+
+async function performSync(): Promise<{ ok: boolean; message: string }> {
+  if (!navigator.onLine) {
+    return { ok: false, message: 'Offline — saved on this device' };
+  }
+
+  try {
+    const outbox = await getOutboxItems();
+    if (outbox.length > 0) {
+      const snapshot = await loadLocalSnapshot();
+      const pushRes = await fetch(`${API_BASE}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          settings: snapshot.settings,
+          paydayCycles: outbox
+            .filter((i) => i.entityType === 'paydayCycles')
+            .map((i) => i.payload),
+          spendEntries: outbox
+            .filter((i) => i.entityType === 'spendEntries')
+            .map((i) => i.payload),
+          bills: outbox
+            .filter((i) => i.entityType === 'bills')
+            .map((i) => i.payload),
+          savingGoals: outbox
+            .filter((i) => i.entityType === 'savingGoals')
+            .map((i) => i.payload),
+          dailyLimitOverrides: outbox
+            .filter((i) => i.entityType === 'dailyLimitOverrides')
+            .map((i) => i.payload),
+          serverTimestampUtc: new Date().toISOString(),
+        }),
+      });
+
+      if (!pushRes.ok) {
+        return { ok: false, message: 'Sync failed — will retry' };
+      }
+
+      for (const item of outbox) {
+        await removeOutboxItem(item.id);
+      }
+    }
+
+    const since = await getLastSyncTime();
+    const pullUrl = since
+      ? `${API_BASE}/api/sync?since=${encodeURIComponent(since)}`
+      : `${API_BASE}/api/sync`;
+
+    const pullRes = await fetch(pullUrl);
+    if (!pullRes.ok) {
+      return { ok: false, message: 'Could not reach server' };
+    }
+
+    const data = (await pullRes.json()) as SyncServerResponse;
+    if (data.settings) await saveLocalRecord('settings', data.settings, false);
+    for (const c of data.paydayCycles) await saveLocalRecord('paydayCycles', c, false);
+    for (const s of data.spendEntries) await saveLocalRecord('spendEntries', s, false);
+    for (const b of data.bills) await saveLocalRecord('bills', b, false);
+    for (const g of data.savingGoals) await saveLocalRecord('savingGoals', g, false);
+    for (const o of data.dailyLimitOverrides) await saveLocalRecord('dailyLimitOverrides', o, false);
+
+    await setLastSyncTime(data.serverTimestampUtc);
+    return { ok: true, message: 'Synced' };
+  } catch {
+    return { ok: false, message: 'Offline — saved on this device' };
+  }
+}
