@@ -93,6 +93,18 @@ select:focus-visible {
   z-index: 10;
 }
 
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-logo {
+  flex-shrink: 0;
+  display: block;
+}
+
 .top-bar-title {
   font-weight: 700;
   font-size: 18px;

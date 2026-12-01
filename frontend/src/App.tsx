@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AppLogo } from './components/AppLogo';
 import { PaydayWizard } from './components/PaydayWizard';
 import { DEFAULT_SETTINGS, loadLocalSnapshot, saveLocalRecord } from './db/localDb';
 import { syncWithServer } from './db/syncService';
@@ -338,7 +339,10 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar" aria-label="Desktop navigation">
         <div className="sidebar-brand">
-          <span className="top-bar-title">AI Finance Planner</span>
+          <div className="brand-lockup">
+            <AppLogo size={30} className="app-logo" />
+            <span className="top-bar-title">AI Finance Planner</span>
+          </div>
           <span className="muted sidebar-sync-text">{syncStatus}</span>
         </div>
 
@@ -384,7 +388,10 @@ export function App() {
 
       <div className="workspace-area">
         <header className="top-bar">
-          <span className="top-bar-title">AI Finance Planner</span>
+          <div className="brand-lockup">
+            <AppLogo size={26} className="app-logo" />
+            <span className="top-bar-title">AI Finance Planner</span>
+          </div>
           <div className="top-bar-actions">
             <button
               type="button"
