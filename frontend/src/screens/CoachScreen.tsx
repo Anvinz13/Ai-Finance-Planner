@@ -120,7 +120,7 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
           <span className="badge badge-good">Works Offline</span>
         </div>
         {tips.map((t, i) => (
-          <div key={i} className="banner badge-warn">
+          <div key={i} className="banner banner-warn">
             {t}
           </div>
         ))}
@@ -128,19 +128,31 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
 
       <section className="card">
         <strong>Ask your coach</strong>
-        <div className="input-action-row">
-          <input
-            className="input"
-            type="number"
-            inputMode="decimal"
-            placeholder={`Price to check (${settings.currencySymbol})`}
-            value={affordInput}
-            onChange={(e) => setAffordInput(e.target.value)}
-          />
-          <button type="button" className="btn btn-primary btn-nowrap" onClick={askCanAfford}>
-            Can I afford this?
-          </button>
-        </div>
+        <form
+          className="field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            askCanAfford();
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Item price ({settings.currencySymbol})</span>
+            <div className="input-action-row">
+              <input
+                className="input"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                placeholder="e.g. 1200"
+                value={affordInput}
+                onChange={(e) => setAffordInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-nowrap">
+                Can I afford this?
+              </button>
+            </div>
+          </label>
+        </form>
 
         <button type="button" className="btn" onClick={askWhereMoneyWent}>
           Where did my money go?

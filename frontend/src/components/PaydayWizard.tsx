@@ -1,51 +1,65 @@
-import { useState } from 'react';
 import {
   calculatePaydaySplit,
   formatMoney,
   parseMajorToMinor,
   todayIso,
 } from '../domain/finance';
-import type { Bill, PaydayCycle, UserSettings } from '../types/models';
+import type { Bill, PaydayCycle, PaydayPlanDraft, UserSettings } from '../types/models';
 
 interface Props {
   settings: UserSettings;
   bills: Bill[];
+  draft: PaydayPlanDraft;
+  onChangeDraft: (next: PaydayPlanDraft) => void;
   onComplete: (cycle: PaydayCycle, baseDailyLimitMinor: number | null) => void;
   onSkip: (cycle: PaydayCycle) => void;
+  onCancel: () => void;
   onGoBills: () => void;
+}
+
+function parsePct(value: string): number | null {
+  if (value.trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 export function PaydayWizard({
   settings,
   bills,
+  draft,
+  onChangeDraft,
   onComplete,
   onSkip,
+  onCancel,
   onGoBills,
 }: Props) {
-  const [step, setStep] = useState(1);
-  const [salaryText, setSalaryText] = useState('50000');
-  const [paydayDate, setPaydayDate] = useState(todayIso());
-  const [needsPct, setNeedsPct] = useState(settings.needsPercent);
-  const [wantsPct, setWantsPct] = useState(settings.wantsPercent);
-  const [savingsPct, setSavingsPct] = useState(settings.savingsPercent);
-  const [dailyLimitText, setDailyLimitText] = useState(
-    settings.baseDailyLimitMinor ? String(settings.baseDailyLimitMinor / 100) : '',
-  );
-  const [warnSkip, setWarnSkip] = useState(false);
+  const { step, salaryText, paydayDate, needsPctText, wantsPctText, savingsPctText, dailyLimitText, warnSkip } =
+    draft;
+
+  const updateDraft = (patch: Partial<PaydayPlanDraft>) => {
+    onChangeDraft({ ...draft, ...patch });
+  };
 
   const salaryMinor = parseMajorToMinor(salaryText);
-  const validPct = needsPct + wantsPct + savingsPct === 100;
+  const needsPct = parsePct(needsPctText);
+  const wantsPct = parsePct(wantsPctText);
+  const savingsPct = parsePct(savingsPctText);
+  const validPct =
+    needsPct !== null &&
+    wantsPct !== null &&
+    savingsPct !== null &&
+    needsPct + wantsPct + savingsPct === 100;
   const split = validPct
     ? calculatePaydaySplit(salaryMinor, needsPct, wantsPct, savingsPct)
     : { needsAmountMinor: 0, wantsAmountMinor: 0, savingsAmountMinor: 0 };
 
   const buildCycle = (completed: boolean, skipped: boolean): PaydayCycle => ({
     id: crypto.randomUUID(),
-    paydayDate,
+    paydayDate: paydayDate || todayIso(),
     salaryMinor,
-    needsPercent: needsPct,
-    wantsPercent: wantsPct,
-    savingsPercent: savingsPct,
+    needsPercent: needsPct ?? settings.needsPercent,
+    wantsPercent: wantsPct ?? settings.wantsPercent,
+    savingsPercent: savingsPct ?? settings.savingsPercent,
     needsAmountMinor: split.needsAmountMinor,
     wantsAmountMinor: split.wantsAmountMinor,
     savingsAmountMinor: split.savingsAmountMinor,
@@ -71,7 +85,7 @@ export function PaydayWizard({
               type="number"
               inputMode="decimal"
               value={salaryText}
-              onChange={(e) => setSalaryText(e.target.value)}
+              onChange={(e) => updateDraft({ salaryText: e.target.value })}
             />
           </label>
           <label>
@@ -80,14 +94,14 @@ export function PaydayWizard({
               className="input"
               type="date"
               value={paydayDate}
-              onChange={(e) => setPaydayDate(e.target.value)}
+              onChange={(e) => updateDraft({ paydayDate: e.target.value })}
             />
           </label>
           <button
             type="button"
             className="btn btn-primary"
-            disabled={salaryMinor <= 0}
-            onClick={() => setStep(2)}
+            disabled={salaryMinor <= 0 || !paydayDate}
+            onClick={() => updateDraft({ step: 2 })}
           >
             Next: See Split
           </button>
@@ -103,8 +117,8 @@ export function PaydayWizard({
               <input
                 className="input"
                 type="number"
-                value={needsPct}
-                onChange={(e) => setNeedsPct(Number(e.target.value))}
+                value={needsPctText}
+                onChange={(e) => updateDraft({ needsPctText: e.target.value })}
               />
             </label>
             <label style={{ flex: 1 }}>
@@ -112,8 +126,8 @@ export function PaydayWizard({
               <input
                 className="input"
                 type="number"
-                value={wantsPct}
-                onChange={(e) => setWantsPct(Number(e.target.value))}
+                value={wantsPctText}
+                onChange={(e) => updateDraft({ wantsPctText: e.target.value })}
               />
             </label>
             <label style={{ flex: 1 }}>
@@ -121,13 +135,15 @@ export function PaydayWizard({
               <input
                 className="input"
                 type="number"
-                value={savingsPct}
-                onChange={(e) => setSavingsPct(Number(e.target.value))}
+                value={savingsPctText}
+                onChange={(e) => updateDraft({ savingsPctText: e.target.value })}
               />
             </label>
           </div>
           {!validPct ? (
-            <div className="banner badge-bad">Percentages must add up to 100%.</div>
+            <div className="banner badge-bad">
+              Percentages must be whole numbers that add up to 100%.
+            </div>
           ) : (
             <div className="card" style={{ background: 'var(--surface-alt)' }}>
               <div className="row">
@@ -145,14 +161,14 @@ export function PaydayWizard({
             </div>
           )}
           <div className="row">
-            <button type="button" className="btn" onClick={() => setStep(1)}>
+            <button type="button" className="btn" onClick={() => updateDraft({ step: 1 })}>
               Back
             </button>
             <button
               type="button"
               className="btn btn-primary"
               disabled={!validPct}
-              onClick={() => setStep(3)}
+              onClick={() => updateDraft({ step: 3 })}
             >
               Next: Bills
             </button>
@@ -170,10 +186,14 @@ export function PaydayWizard({
             Add / Edit Bills
           </button>
           <div className="row">
-            <button type="button" className="btn" onClick={() => setStep(2)}>
+            <button type="button" className="btn" onClick={() => updateDraft({ step: 2 })}>
               Back
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => setStep(4)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => updateDraft({ step: 4 })}
+            >
               Next: Daily Limit
             </button>
           </div>
@@ -188,13 +208,17 @@ export function PaydayWizard({
             type="number"
             placeholder="Leave blank for automatic daily limit"
             value={dailyLimitText}
-            onChange={(e) => setDailyLimitText(e.target.value)}
+            onChange={(e) => updateDraft({ dailyLimitText: e.target.value })}
           />
           <div className="row">
-            <button type="button" className="btn" onClick={() => setStep(3)}>
+            <button type="button" className="btn" onClick={() => updateDraft({ step: 3 })}>
               Back
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => updateDraft({ step: 5 })}
+            >
               Next: Confirm
             </button>
           </div>
@@ -205,11 +229,12 @@ export function PaydayWizard({
         <>
           <strong>5. Ready to start!</strong>
           <p className="muted" style={{ margin: 0 }}>
-            Salary: {formatMoney(salaryMinor, settings.currencySymbol)} · Split {needsPct}/
-            {wantsPct}/{savingsPct}
+            Salary: {formatMoney(salaryMinor, settings.currencySymbol)} · Split{' '}
+            {needsPct ?? settings.needsPercent}/{wantsPct ?? settings.wantsPercent}/
+            {savingsPct ?? settings.savingsPercent}
           </p>
           <div className="row">
-            <button type="button" className="btn" onClick={() => setStep(4)}>
+            <button type="button" className="btn" onClick={() => updateDraft({ step: 4 })}>
               Back
             </button>
             <button
@@ -227,9 +252,18 @@ export function PaydayWizard({
       )}
 
       {!warnSkip ? (
-        <button type="button" className="btn btn-sm" onClick={() => setWarnSkip(true)}>
-          Skip for now
-        </button>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => updateDraft({ warnSkip: true })}
+          >
+            Skip for now
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onCancel}>
+            Discard Draft
+          </button>
+        </div>
       ) : (
         <div className="banner badge-warn">
           Skipping means your daily limit won&apos;t match your new salary.{' '}

@@ -35,6 +35,11 @@ export function GoalsScreen({
   const [targetDate, setTargetDate] = useState(todayIso());
   const [linked, setLinked] = useState(true);
   const [error, setError] = useState('');
+  const [addingGoalId, setAddingGoalId] = useState<string | null>(null);
+  const [addAmountText, setAddAmountText] = useState('500');
+  const [addError, setAddError] = useState('');
+
+  const savingsPct = activeCycle?.savingsPercent ?? settings.savingsPercent;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,28 +72,37 @@ export function GoalsScreen({
 
       <form className="card" onSubmit={handleSubmit}>
         <strong>Add Saving Goal</strong>
-        <input
-          className="input"
-          placeholder="Goal name (e.g. Emergency Fund)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+        <label className="field">
+          <span className="field-label">Goal name *</span>
+          <input
+            className="input"
+            placeholder="e.g. Emergency Fund"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
         <div className="row">
-          <input
-            className="input"
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            placeholder={`Target (${settings.currencySymbol})`}
-            value={targetText}
-            onChange={(e) => setTargetText(e.target.value)}
-          />
-          <input
-            className="input"
-            type="date"
-            value={targetDate}
-            onChange={(e) => setTargetDate(e.target.value)}
-          />
+          <label className="field-inline">
+            <span className="field-label">Target ({settings.currencySymbol}) *</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              placeholder="e.g. 50000"
+              value={targetText}
+              onChange={(e) => setTargetText(e.target.value)}
+            />
+          </label>
+          <label className="field-inline">
+            <span className="field-label">Target date</span>
+            <input
+              className="input"
+              type="date"
+              value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)}
+            />
+          </label>
         </div>
         <label className="row" style={{ justifyContent: 'flex-start' }}>
           <input
@@ -96,9 +110,13 @@ export function GoalsScreen({
             checked={linked}
             onChange={(e) => setLinked(e.target.checked)}
           />
-          <span>Link to 20% savings share</span>
+          <span>Link to {savingsPct}% savings share</span>
         </label>
-        {error && <div className="banner badge-bad">{error}</div>}
+        {error && (
+          <div className="banner banner-bad" role="alert">
+            {error}
+          </div>
+        )}
         <button type="submit" className="btn btn-primary">
           Save Goal
         </button>
@@ -134,23 +152,78 @@ export function GoalsScreen({
                     Save {formatMoney(monthlyReq, settings.currencySymbol)}/mo
                   </span>
                 </div>
-                <div className="row">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => {
-                      const val = window.prompt(`Add amount (${settings.currencySymbol}):`, '500');
-                      if (!val) return;
-                      const minor = parseMajorToMinor(val);
-                      if (minor > 0) onAddProgress(g, minor);
+                {addingGoalId === g.id ? (
+                  <form
+                    className="subcard"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const minor = parseMajorToMinor(addAmountText);
+                      if (minor <= 0) {
+                        setAddError('Enter an amount greater than 0.');
+                        return;
+                      }
+                      setAddError('');
+                      onAddProgress(g, minor);
+                      setAddingGoalId(null);
+                      setAddAmountText('500');
                     }}
                   >
-                    + Add Savings
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onDeleteGoal(g.id)}>
-                    Delete
-                  </button>
-                </div>
+                    <label className="field">
+                      <span className="field-label">
+                        Add savings to {g.name} ({settings.currencySymbol}) *
+                      </span>
+                      <input
+                        className="input"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        value={addAmountText}
+                        onChange={(e) => setAddAmountText(e.target.value)}
+                      />
+                    </label>
+                    {addError && (
+                      <div className="banner banner-bad" role="alert">
+                        {addError}
+                      </div>
+                    )}
+                    <div className="row">
+                      <button type="submit" className="btn btn-sm btn-primary" style={{ flex: 1 }}>
+                        Save Contribution
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setAddingGoalId(null);
+                          setAddError('');
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        setAddingGoalId(g.id);
+                        setAddAmountText('500');
+                        setAddError('');
+                      }}
+                    >
+                      + Add Savings
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger-outline"
+                      onClick={() => onDeleteGoal(g.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
               </section>
             );
           })

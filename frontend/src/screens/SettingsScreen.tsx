@@ -107,47 +107,59 @@ export function SettingsScreen({
           Leave blank to use automatic daily budget from your monthly balance.
         </p>
         <div className="row">
-          <input
-            className="input"
-            type="number"
-            placeholder={`Base (${settings.currencySymbol})`}
-            value={baseText}
-            onChange={(e) => setBaseText(e.target.value)}
-          />
-          <input
-            className="input"
-            type="number"
-            placeholder={`Weekend (${settings.currencySymbol})`}
-            value={weekendText}
-            onChange={(e) => setWeekendText(e.target.value)}
-          />
+          <label className="field-inline">
+            <span className="field-label">Weekday limit ({settings.currencySymbol})</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              placeholder="Auto"
+              value={baseText}
+              onChange={(e) => setBaseText(e.target.value)}
+            />
+          </label>
+          <label className="field-inline">
+            <span className="field-label">Weekend limit ({settings.currencySymbol})</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              placeholder="Auto"
+              value={weekendText}
+              onChange={(e) => setWeekendText(e.target.value)}
+            />
+          </label>
         </div>
         <button type="button" className="btn btn-primary" onClick={saveLimits}>
           Save Daily Limits
         </button>
 
-        <div className="input-action-row">
-          <input
-            className="input"
-            type="number"
-            placeholder={`Today's limit (${todayIso()})`}
-            value={todayOverrideText}
-            onChange={(e) => setTodayOverrideText(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn btn-nowrap"
-            onClick={() => {
-              const minor = parseMajorToMinor(todayOverrideText);
-              if (minor > 0) {
-                onSetTodayOverride(minor, 'Special day');
-                setTodayOverrideText('');
-              }
-            }}
-          >
-            Set Today ({todayOverrideText ? formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol) : settings.currencySymbol})
-          </button>
-        </div>
+        <label className="field">
+          <span className="field-label">Override today&apos;s limit ({todayIso()})</span>
+          <div className="input-action-row">
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              placeholder={`e.g. 800 (${settings.currencySymbol})`}
+              value={todayOverrideText}
+              onChange={(e) => setTodayOverrideText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-nowrap"
+              onClick={() => {
+                const minor = parseMajorToMinor(todayOverrideText);
+                if (minor > 0) {
+                  onSetTodayOverride(minor, 'Special day');
+                  setTodayOverrideText('');
+                }
+              }}
+            >
+              Set Today ({todayOverrideText ? formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol) : settings.currencySymbol})
+            </button>
+          </div>
+        </label>
       </section>
 
       <section className="card">

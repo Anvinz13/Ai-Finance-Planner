@@ -15,6 +15,7 @@ public sealed class UserSettings
     public int SavingsPercent { get; set; } = 20;
     public long? BaseDailyLimitMinor { get; set; }
     public long? WeekendDailyLimitMinor { get; set; }
+    public long FoodBudgetMinor { get; set; }
     public int NightCheckHour { get; set; } = 21;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
@@ -99,6 +100,80 @@ public sealed class DailyLimitOverride
     public DateOnly Date { get; set; }
     public long LimitMinor { get; set; }
     public string? Reason { get; set; }
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Selectable food item with price for quick food bill generation.
+/// </summary>
+public sealed class FoodMenuItem
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = "Meals";
+    public long PriceMinor { get; set; }
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Generated food bill whose total automatically deducts from the allocated food budget.
+/// </summary>
+public sealed class FoodBill
+{
+    public Guid Id { get; set; }
+    public string BillNumber { get; set; } = string.Empty;
+    public string ItemsJson { get; set; } = "[]";
+    public long TotalAmountMinor { get; set; }
+    public string Bucket { get; set; } = "Needs";
+    public DateOnly BillDate { get; set; }
+    public string? Note { get; set; }
+    public Guid? SpendEntryId { get; set; }
+    public Guid? PaydayCycleId { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Petrol / fuel expense with optional volume, unit price, and odometer tracking.
+/// </summary>
+public sealed class PetrolExpense
+{
+    public Guid Id { get; set; }
+    public Guid? SpendEntryId { get; set; }
+    public long AmountMinor { get; set; }
+    public double? Liters { get; set; }
+    public long? PricePerLiterMinor { get; set; }
+    public double? OdometerKm { get; set; }
+    public string? StationName { get; set; }
+    public string? VehicleName { get; set; }
+    public DateOnly ExpenseDate { get; set; }
+    public string? Note { get; set; }
+    public Guid? PaydayCycleId { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Shared expense split via Google Split (Google Pay / UPI split tracker).
+/// </summary>
+public sealed class ExpenseSplit
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public long TotalAmountMinor { get; set; }
+    public string SplitMode { get; set; } = "Equal"; // Equal | Custom
+    public string PaidBy { get; set; } = "You";
+    public string ParticipantsJson { get; set; } = "[]";
+    public string SourceType { get; set; } = "Manual"; // Manual | FoodBill | Spend | Bill | Petrol
+    public Guid? SourceId { get; set; }
+    public string Bucket { get; set; } = "Wants"; // Needs | Wants
+    public string? Note { get; set; }
+    public DateOnly SplitDate { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public bool IsDeleted { get; set; }
 }

@@ -9,7 +9,11 @@ import {
 import type {
   Bill,
   DailyLimitOverride,
+  ExpenseSplit,
+  FoodBill,
+  FoodMenuItem,
   PaydayCycle,
+  PetrolExpense,
   SavingGoal,
   SpendEntry,
   UserSettings,
@@ -24,6 +28,10 @@ interface SyncServerResponse {
   bills: Bill[];
   savingGoals: SavingGoal[];
   dailyLimitOverrides: DailyLimitOverride[];
+  foodMenuItems?: FoodMenuItem[];
+  foodBills?: FoodBill[];
+  petrolExpenses?: PetrolExpense[];
+  expenseSplits?: ExpenseSplit[];
   serverTimestampUtc: string;
 }
 
@@ -66,6 +74,18 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
           dailyLimitOverrides: outbox
             .filter((i) => i.entityType === 'dailyLimitOverrides')
             .map((i) => i.payload),
+          foodMenuItems: outbox
+            .filter((i) => i.entityType === 'foodMenuItems')
+            .map((i) => i.payload),
+          foodBills: outbox
+            .filter((i) => i.entityType === 'foodBills')
+            .map((i) => i.payload),
+          petrolExpenses: outbox
+            .filter((i) => i.entityType === 'petrolExpenses')
+            .map((i) => i.payload),
+          expenseSplits: outbox
+            .filter((i) => i.entityType === 'expenseSplits')
+            .map((i) => i.payload),
           serverTimestampUtc: new Date().toISOString(),
         }),
       });
@@ -96,6 +116,10 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
     for (const b of data.bills) await saveLocalRecord('bills', b, false);
     for (const g of data.savingGoals) await saveLocalRecord('savingGoals', g, false);
     for (const o of data.dailyLimitOverrides) await saveLocalRecord('dailyLimitOverrides', o, false);
+    for (const f of data.foodMenuItems ?? []) await saveLocalRecord('foodMenuItems', f, false);
+    for (const fb of data.foodBills ?? []) await saveLocalRecord('foodBills', fb, false);
+    for (const p of data.petrolExpenses ?? []) await saveLocalRecord('petrolExpenses', p, false);
+    for (const sp of data.expenseSplits ?? []) await saveLocalRecord('expenseSplits', sp, false);
 
     await setLastSyncTime(data.serverTimestampUtc);
     return { ok: true, message: 'Synced' };

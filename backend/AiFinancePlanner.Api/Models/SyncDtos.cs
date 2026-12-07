@@ -9,4 +9,8 @@ public sealed record SyncPayload(
     List<Bill> Bills,
     List<SavingGoal> SavingGoals,
     List<DailyLimitOverride> DailyLimitOverrides,
-    DateTime ServerTimestampUtc);
+    DateTime ServerTimestampUtc,
+    List<FoodMenuItem>? FoodMenuItems = null,
+    List<FoodBill>? FoodBills = null,
+    List<PetrolExpense>? PetrolExpenses = null,
+    List<ExpenseSplit>? ExpenseSplits = null);

@@ -2,6 +2,8 @@ export type DateFormatOption = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
 export type SpendBucket = 'Needs' | 'Wants';
 export type BillCategory = 'Rent' | 'EMI' | 'Recharge' | 'Other';
 export type BillRepeat = 'None' | 'Monthly' | 'Weekly';
+export type SplitMode = 'Equal' | 'Custom';
+export type SplitSourceType = 'Manual' | 'FoodBill' | 'Spend' | 'Bill' | 'Petrol';
 
 export interface UserSettings {
   id: string;
@@ -13,6 +15,7 @@ export interface UserSettings {
   savingsPercent: number;
   baseDailyLimitMinor: number | null;
   weekendDailyLimitMinor: number | null;
+  foodBudgetMinor: number;
   nightCheckHour: number;
   updatedAtUtc: string;
 }
@@ -81,13 +84,94 @@ export interface DailyLimitOverride {
   isDeleted: boolean;
 }
 
+export interface FoodMenuItem {
+  id: string;
+  name: string;
+  category: string;
+  priceMinor: number;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
+export interface FoodBillLineItem {
+  itemId: string;
+  name: string;
+  unitPriceMinor: number;
+  quantity: number;
+  lineTotalMinor: number;
+}
+
+export interface FoodBill {
+  id: string;
+  billNumber: string;
+  itemsJson: string;
+  totalAmountMinor: number;
+  bucket: SpendBucket;
+  billDate: string; // YYYY-MM-DD
+  note: string | null;
+  spendEntryId: string | null;
+  paydayCycleId: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
+export interface PetrolExpense {
+  id: string;
+  spendEntryId: string | null;
+  amountMinor: number;
+  liters: number | null;
+  pricePerLiterMinor: number | null;
+  odometerKm: number | null;
+  stationName: string | null;
+  vehicleName: string | null;
+  expenseDate: string; // YYYY-MM-DD
+  note: string | null;
+  paydayCycleId: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
+export interface SplitParticipant {
+  id: string;
+  name: string;
+  upiId: string | null;
+  shareMinor: number;
+  paidMinor?: number;
+  paidDate?: string | null;
+  isPaid: boolean;
+  isSelf: boolean;
+}
+
+export interface ExpenseSplit {
+  id: string;
+  title: string;
+  totalAmountMinor: number;
+  splitMode: SplitMode;
+  paidBy: string;
+  participantsJson: string;
+  sourceType: SplitSourceType;
+  sourceId: string | null;
+  bucket?: SpendBucket;
+  note?: string | null;
+  splitDate: string; // YYYY-MM-DD
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
 export type SyncEntityType =
   | 'settings'
   | 'paydayCycles'
   | 'spendEntries'
   | 'bills'
   | 'savingGoals'
-  | 'dailyLimitOverrides';
+  | 'dailyLimitOverrides'
+  | 'foodMenuItems'
+  | 'foodBills'
+  | 'petrolExpenses'
+  | 'expenseSplits';
 
 export interface SyncOutboxItem {
   id: string;
@@ -95,4 +179,15 @@ export interface SyncOutboxItem {
   entityId: string;
   payload: unknown;
   queuedAtUtc: string;
+}
+
+export interface PaydayPlanDraft {
+  step: number;
+  salaryText: string;
+  paydayDate: string;
+  needsPctText: string;
+  wantsPctText: string;
+  savingsPctText: string;
+  dailyLimitText: string;
+  warnSkip: boolean;
 }

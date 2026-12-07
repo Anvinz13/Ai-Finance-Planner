@@ -10,6 +10,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<SavingGoal> SavingGoals => Set<SavingGoal>();
     public DbSet<DailyLimitOverride> DailyLimitOverrides => Set<DailyLimitOverride>();
+    public DbSet<FoodMenuItem> FoodMenuItems => Set<FoodMenuItem>();
+    public DbSet<FoodBill> FoodBills => Set<FoodBill>();
+    public DbSet<PetrolExpense> PetrolExpenses => Set<PetrolExpense>();
+    public DbSet<ExpenseSplit> ExpenseSplits => Set<ExpenseSplit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,5 +31,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<DailyLimitOverride>()
             .HasIndex(d => d.Date);
+
+        modelBuilder.Entity<FoodMenuItem>()
+            .HasIndex(f => f.UpdatedAtUtc);
+
+        modelBuilder.Entity<FoodBill>()
+            .HasIndex(fb => new { fb.BillDate, fb.UpdatedAtUtc });
+
+        modelBuilder.Entity<PetrolExpense>()
+            .HasIndex(p => new { p.ExpenseDate, p.UpdatedAtUtc });
+
+        modelBuilder.Entity<ExpenseSplit>()
+            .HasIndex(s => new { s.SplitDate, s.UpdatedAtUtc });
     }
 }
