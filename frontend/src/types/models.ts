@@ -1,6 +1,6 @@
 export type DateFormatOption = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
 export type SpendBucket = 'Needs' | 'Wants';
-export type BillCategory = 'Rent' | 'EMI' | 'Recharge' | 'Other';
+export type BillCategory = 'Rent' | 'EMI' | 'Recharge' | 'Split' | 'Other';
 export type BillRepeat = 'None' | 'Monthly' | 'Weekly';
 
 export interface UserSettings {

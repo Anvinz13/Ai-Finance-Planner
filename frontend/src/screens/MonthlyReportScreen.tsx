@@ -1,3 +1,4 @@
+import { Card } from '../components/ui';
 import { formatMoney, getLast6MonthsSummary } from '../domain/finance';
 import type { PaydayCycle, SpendEntry, UserSettings } from '../types/models';
 
@@ -13,27 +14,52 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
     1,
     ...months.map((m) => Math.max(m.incomeMinor, m.spentMinor, m.savedMinor)),
   );
+  const midVal = Math.round(maxVal / 2);
 
   return (
-    <>
-      <section className="card">
-        <strong>Last 6 Months: Saved vs Spent</strong>
+    <div className="page-grid-2">
+      <Card
+        title="Spent vs Saved"
+        subtitle={`Last 6 months (${settings.currencySymbol})`}
+        action={
+          <div className="btn-group">
+            <span className="badge badge-warn">Spent</span>
+            <span className="badge badge-good">Saved</span>
+          </div>
+        }
+      >
         <svg
-          viewBox="0 0 360 160"
+          viewBox="0 0 400 175"
           width="100%"
-          height="160"
+          height="175"
           role="img"
-          aria-label="Bar chart of income, spent, and saved for the last 6 months"
+          aria-label="Bar chart of spent and saved amounts for the last 6 months"
         >
+          {/* Horizontal grid lines and Y-axis labels */}
+          <line x1="56" y1="16" x2="392" y2="16" stroke="var(--border)" strokeDasharray="3 3" />
+          <text x="50" y="20" textAnchor="end" fontSize="10" fill="var(--text-muted)">
+            {formatMoney(maxVal, settings.currencySymbol)}
+          </text>
+
+          <line x1="56" y1="74" x2="392" y2="74" stroke="var(--border)" strokeDasharray="3 3" />
+          <text x="50" y="78" textAnchor="end" fontSize="10" fill="var(--text-muted)">
+            {formatMoney(midVal, settings.currencySymbol)}
+          </text>
+
+          <line x1="56" y1="132" x2="392" y2="132" stroke="var(--border)" />
+          <text x="50" y="136" textAnchor="end" fontSize="10" fill="var(--text-muted)">
+            {formatMoney(0, settings.currencySymbol)}
+          </text>
+
           {months.map((m, idx) => {
-            const groupX = idx * 58 + 12;
-            const spentH = Math.round((m.spentMinor / maxVal) * 110);
-            const savedH = Math.round((m.savedMinor / maxVal) * 110);
+            const groupX = 68 + idx * 54;
+            const spentH = Math.round((m.spentMinor / maxVal) * 114);
+            const savedH = Math.round((m.savedMinor / maxVal) * 114);
             return (
               <g key={m.monthKey}>
                 <rect
                   x={groupX}
-                  y={125 - spentH}
+                  y={132 - spentH}
                   width="18"
                   height={spentH}
                   rx="3"
@@ -41,7 +67,7 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                 />
                 <rect
                   x={groupX + 20}
-                  y={125 - savedH}
+                  y={132 - savedH}
                   width="18"
                   height={savedH}
                   rx="3"
@@ -49,7 +75,7 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                 />
                 <text
                   x={groupX + 19}
-                  y="148"
+                  y="156"
                   textAnchor="middle"
                   fontSize="11"
                   fill="var(--text-muted)"
@@ -60,27 +86,40 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
             );
           })}
         </svg>
-        <div className="row muted">
-          <span>Amber: Spent</span>
-          <span>Green: Saved</span>
-        </div>
-      </section>
+      </Card>
 
-      <section className="card">
-        <strong>Monthly Breakdown</strong>
-        {[...months].reverse().map((m) => (
-          <div key={m.monthKey} className="list-item">
-            <strong>{m.label}</strong>
-            <div className="muted">
-              In: {formatMoney(m.incomeMinor, settings.currencySymbol)} · Out:{' '}
-              {formatMoney(m.spentMinor, settings.currencySymbol)} · Saved:{' '}
-              <strong style={{ color: 'var(--good)' }}>
-                {formatMoney(m.savedMinor, settings.currencySymbol)}
-              </strong>
-            </div>
-          </div>
-        ))}
-      </section>
-    </>
+      <Card title="Monthly Breakdown" subtitle="Income, spending, and net savings by month.">
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th className="num">Income</th>
+                <th className="num">Spent</th>
+                <th className="num">Saved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...months].reverse().map((m) => (
+                <tr key={m.monthKey}>
+                  <td>
+                    <strong>{m.label}</strong>
+                  </td>
+                  <td className="num">{formatMoney(m.incomeMinor, settings.currencySymbol)}</td>
+                  <td className="num">{formatMoney(m.spentMinor, settings.currencySymbol)}</td>
+                  <td className="num">
+                    <strong
+                      style={{ color: m.savedMinor >= 0 ? 'var(--good)' : 'var(--bad)' }}
+                    >
+                      {formatMoney(m.savedMinor, settings.currencySymbol)}
+                    </strong>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
   );
 }
