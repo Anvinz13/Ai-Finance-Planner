@@ -25,9 +25,27 @@ public static class SyncEndpoints
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
             var overrides = await db.DailyLimitOverrides.AsNoTracking()
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var foodMenuItems = await db.FoodMenuItems.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var foodBills = await db.FoodBills.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var petrolExpenses = await db.PetrolExpenses.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var expenseSplits = await db.ExpenseSplits.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
 
             return Results.Ok(new SyncPayload(
-                settings, paydays, spends, bills, goals, overrides, DateTime.UtcNow));
+                settings,
+                paydays,
+                spends,
+                bills,
+                goals,
+                overrides,
+                DateTime.UtcNow,
+                foodMenuItems,
+                foodBills,
+                petrolExpenses,
+                expenseSplits));
         });
 
         app.MapPost("/api/sync", async (SyncPayload incoming, AppDbContext db, CancellationToken ct) =>
@@ -50,6 +68,10 @@ public static class SyncEndpoints
             await UpsertByTimestampAsync(db, db.Bills, incoming.Bills, x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.SavingGoals, incoming.SavingGoals, x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.DailyLimitOverrides, incoming.DailyLimitOverrides, x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.FoodMenuItems, incoming.FoodMenuItems ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.FoodBills, incoming.FoodBills ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.PetrolExpenses, incoming.PetrolExpenses ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.ExpenseSplits, incoming.ExpenseSplits ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
 
             await db.SaveChangesAsync(ct);
 

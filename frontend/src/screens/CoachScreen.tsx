@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Card, FormField } from '../components/ui';
 import {
   daysBetweenIso,
   formatMoney,
@@ -29,7 +28,6 @@ interface Props {
 
 export function CoachScreen({ settings, cycles, spends, goals, overrides }: Props) {
   const [affordInput, setAffordInput] = useState('');
-  const [affordError, setAffordError] = useState('');
   const [answer, setAnswer] = useState<string>('');
 
   const today = todayIso();
@@ -44,39 +42,31 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
     overrides,
   );
 
-  const tips: { text: string; tone: 'badge-good' | 'badge-warn' | 'badge-bad' }[] = [];
+  // Rule-based tips (Version 1 — 100% offline)
+  const tips: string[] = [];
   if (cycle && cycle.wantsAmountMinor > 0) {
     const wantsPctUsed = Math.round((wantsSpentMinor / cycle.wantsAmountMinor) * 100);
     const daysLeft = Math.max(0, daysBetweenIso(today, getCycleEndDate(cycle)) + 1);
     if (wantsPctUsed >= 75) {
-      tips.push({
-        text: `Wants are ${wantsPctUsed}% used with ${daysLeft} days left in this cycle.`,
-        tone: 'badge-warn',
-      });
+      tips.push(`Wants are ${wantsPctUsed}% used with ${daysLeft} days left.`);
     }
   }
   if (spentTodayMinor > effectiveMinor && effectiveMinor > 0) {
     const over = spentTodayMinor - effectiveMinor;
-    tips.push({
-      text: `You are over today's limit by ${formatMoney(over, settings.currencySymbol)}. Tomorrow's limit will adjust down.`,
-      tone: 'badge-bad',
-    });
+    tips.push(
+      `You are over today's limit by ${formatMoney(over, settings.currencySymbol)}. Tomorrow's limit will adjust down.`,
+    );
   }
   if (tips.length === 0) {
-    tips.push({
-      text: 'You are on track today. Keep logging every spend or mark No Spend.',
-      tone: 'badge-good',
-    });
+    tips.push('You are on track today. Keep logging every spend or mark No Spend!');
   }
 
-  const askCanAfford = (e: React.FormEvent) => {
-    e.preventDefault();
+  const askCanAfford = () => {
     const cost = parseMajorToMinor(affordInput);
     if (cost <= 0) {
-      setAffordError('Enter an item price greater than 0.');
+      setAnswer('Enter an item price above to check if you can afford it.');
       return;
     }
-    setAffordError('');
     const leftToday = effectiveMinor - spentTodayMinor;
     if (cost <= leftToday) {
       setAnswer(
@@ -94,7 +84,6 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
   };
 
   const askWhereMoneyWent = () => {
-    setAffordError('');
     const recent = spends.filter((s) => !s.isNoSpend);
     if (recent.length === 0) {
       setAnswer('No spends logged yet.');
@@ -106,12 +95,11 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
     }
     const top = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
     setAnswer(
-      `Top spending categories: ${top.map(([cat, amt]) => `${cat} (${formatMoney(amt, settings.currencySymbol)})`).join(', ')}.`,
+      `Top spending: ${top.map(([cat, amt]) => `${cat} (${formatMoney(amt, settings.currencySymbol)})`).join(', ')}.`,
     );
   };
 
   const askHitGoalFaster = () => {
-    setAffordError('');
     if (goals.length === 0) {
       setAnswer('Add a saving goal first so I can calculate how to reach it faster.');
       return;
@@ -125,66 +113,60 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
   };
 
   return (
-    <div className="page-grid-2">
-      <Card
-        title="Your Money Status"
-        subtitle="Rule-based tips calculated locally on your device."
-        action={<span className="badge badge-good">Works Offline</span>}
-      >
-        <div className="stack-sm">
-          {tips.map((t, i) => (
-            <div key={i} className={`banner ${t.tone}`}>
-              <span>{t.text}</span>
-            </div>
-          ))}
+    <>
+      <section className="card">
+        <div className="row">
+          <strong>Offline Money Coach</strong>
+          <span className="badge badge-good">Works Offline</span>
         </div>
-      </Card>
+        {tips.map((t, i) => (
+          <div key={i} className="banner banner-warn">
+            {t}
+          </div>
+        ))}
+      </section>
 
-      <Card title="Ask Your Coach" subtitle="Check a purchase or get a quick spending summary.">
-        <form className="stack-md" onSubmit={askCanAfford} noValidate>
-          <div className="input-action-row">
-            <FormField
-              label={`Item price (${settings.currencySymbol})`}
-              htmlFor="coach-afford-input"
-              error={affordError}
-            >
+      <section className="card">
+        <strong>Ask your coach</strong>
+        <form
+          className="field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            askCanAfford();
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Item price ({settings.currencySymbol})</span>
+            <div className="input-action-row">
               <input
-                id="coach-afford-input"
-                className={`input ${affordError ? 'input-error' : ''}`}
+                className="input"
                 type="number"
                 inputMode="decimal"
                 step="0.01"
-                min="0"
-                placeholder="0.00"
+                placeholder="e.g. 1200"
                 value={affordInput}
-                onChange={(e) => {
-                  setAffordInput(e.target.value);
-                  if (affordError) setAffordError('');
-                }}
+                onChange={(e) => setAffordInput(e.target.value)}
               />
-            </FormField>
-            <button type="submit" className="btn btn-primary btn-nowrap">
-              Can I afford this?
-            </button>
-          </div>
+              <button type="submit" className="btn btn-primary btn-nowrap">
+                Can I afford this?
+              </button>
+            </div>
+          </label>
         </form>
 
-        <div className="stack-sm">
-          <button type="button" className="btn btn-full" onClick={askWhereMoneyWent}>
-            Where did my money go?
-          </button>
-          <button type="button" className="btn btn-full" onClick={askHitGoalFaster}>
-            How to hit my goal faster?
-          </button>
-        </div>
+        <button type="button" className="btn" onClick={askWhereMoneyWent}>
+          Where did my money go?
+        </button>
+        <button type="button" className="btn" onClick={askHitGoalFaster}>
+          How to hit my goal faster?
+        </button>
 
         {answer && (
-          <div className="card-subtle" role="status" aria-live="polite">
-            <strong>Coach answer</strong>
-            <span>{answer}</span>
+          <div className="banner" style={{ background: 'var(--surface-alt)' }}>
+            {answer}
           </div>
         )}
-      </Card>
-    </div>
+      </section>
+    </>
   );
 }

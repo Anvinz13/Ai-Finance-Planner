@@ -1,18 +1,23 @@
-import { Card, EmptyState, Icon, PageHeader } from '../components/ui';
 import {
   calculateLoggingStreak,
   formatDate,
   formatMoney,
   getActivePaydayCycle,
-  getCycleRemainingNeedsAndWants,
   getDueBillAlerts,
   getEffectiveTodayLimit,
+  getFoodBudgetStatus,
+  getLastMonthUnpaidSplits,
+  getParticipantRemainingMinor,
+  getPetrolSummary,
+  parseSplitParticipants,
   todayIso,
 } from '../domain/finance';
 import type {
   Bill,
   DailyLimitOverride,
+  ExpenseSplit,
   PaydayCycle,
+  PetrolExpense,
   SpendEntry,
   UserSettings,
 } from '../types/models';
@@ -23,9 +28,16 @@ interface Props {
   spends: SpendEntry[];
   bills: Bill[];
   overrides: DailyLimitOverride[];
+  petrolExpenses: PetrolExpense[];
+  expenseSplits: ExpenseSplit[];
+  paydayDraftStep: number | null;
   onGoSpend: () => void;
+  onGoFood: () => void;
+  onGoPetrol: () => void;
+  onGoSplit: () => void;
   onLogNoSpend: () => void;
   onStartPaydayWizard: () => void;
+  onDiscardPaydayDraft: () => void;
   onGoBills: () => void;
 }
 
@@ -35,15 +47,32 @@ export function HomeScreen({
   spends,
   bills,
   overrides,
+  petrolExpenses,
+  expenseSplits,
+  paydayDraftStep,
   onGoSpend,
+  onGoFood,
+  onGoPetrol,
+  onGoSplit,
   onLogNoSpend,
   onStartPaydayWizard,
+  onDiscardPaydayDraft,
   onGoBills,
 }: Props) {
   const today = todayIso();
   const cycle = getActivePaydayCycle(cycles);
   const { effectiveMinor, yesterdayOverspendMinor, spentTodayMinor } =
     getEffectiveTodayLimit(today, cycle, spends, settings, overrides);
+  const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
+  const petrolSummary = getPetrolSummary(petrolExpenses, cycle, today);
+  const pendingSplitMinor = expenseSplits.reduce((sum, sp) => {
+    const unpaid = parseSplitParticipants(sp.participantsJson).filter(
+      (p) => !p.isSelf && getParticipantRemainingMinor(p) > 0,
+    );
+    return sum + unpaid.reduce((acc, p) => acc + getParticipantRemainingMinor(p), 0);
+  }, 0);
+  const lastMonthUnpaid = getLastMonthUnpaidSplits(expenseSplits, today);
+  const lastMonthUnpaidMinor = lastMonthUnpaid.reduce((sum, item) => sum + item.remainingMinor, 0);
 
   const remainingToday = effectiveMinor - spentTodayMinor;
   const streak = calculateLoggingStreak(spends, today);
@@ -54,180 +83,214 @@ export function HomeScreen({
   const diff = effectiveMinor - spentTodayMinor;
   const hasLoggedToday = spends.some((s) => s.spendDate === today);
 
-  const todayPct =
-    effectiveMinor > 0 ? Math.min(100, Math.round((spentTodayMinor / effectiveMinor) * 100)) : 0;
-  const todayStatus =
-    remainingToday < 0
-      ? { label: 'Over limit', badge: 'badge-bad', fill: 'progress-fill--bad' }
-      : todayPct >= 80
-        ? { label: 'Close to limit', badge: 'badge-warn', fill: 'progress-fill--warn' }
-        : { label: 'On track', badge: 'badge-good', fill: 'progress-fill--good' };
-
-  const { needsSpentMinor, wantsSpentMinor, needsLeftMinor, wantsLeftMinor } =
-    getCycleRemainingNeedsAndWants(cycle, spends);
-
-  const needsPctUsed =
-    cycle && cycle.needsAmountMinor > 0
-      ? Math.min(100, Math.round((needsSpentMinor / cycle.needsAmountMinor) * 100))
-      : 0;
-  const wantsPctUsed =
-    cycle && cycle.wantsAmountMinor > 0
-      ? Math.min(100, Math.round((wantsSpentMinor / cycle.wantsAmountMinor) * 100))
-      : 0;
-
   return (
     <>
-      <PageHeader
-        title="Today's Overview"
-        subtitle="See how much you can safely spend today and how this month is tracking."
-      />
-
-      <div className="page-grid-2">
-        {showNightCheck && (
-          <div
-            className={`banner page-span-all ${diff >= 0 ? 'badge-good' : 'badge-bad'}`}
-            role="status"
-          >
-            <span>
-              Night check: Spent {formatMoney(spentTodayMinor, settings.currencySymbol)} of{' '}
-              {formatMoney(effectiveMinor, settings.currencySymbol)} today.{' '}
-              {diff >= 0
-                ? `Under by ${formatMoney(diff, settings.currencySymbol)}.`
-                : `Over by ${formatMoney(Math.abs(diff), settings.currencySymbol)}.`}
-            </span>
-          </div>
-        )}
-
-        {(dueToday.length > 0 || dueSoon.length > 0) && (
-          <div className="banner badge-warn page-span-all" role="status">
-            <span>
-              {dueToday.length > 0
-                ? `${dueToday.length} ${dueToday.length === 1 ? 'bill is' : 'bills are'} due today`
-                : `${dueSoon.length} ${dueSoon.length === 1 ? 'bill is' : 'bills are'} due within 3 days`}
-            </span>
-            <button type="button" className="btn btn-sm" onClick={onGoBills}>
-              View Bills
-            </button>
-          </div>
-        )}
-
-        <Card
-          title="Left to spend today"
-          action={
-            <div className="btn-group">
-              <span className={`badge ${todayStatus.badge}`}>{todayStatus.label}</span>
-              <span className="badge badge-neutral">{streak} day streak</span>
-            </div>
-          }
+      {showNightCheck && (
+        <div
+          className={`banner ${diff >= 0 ? 'banner-good' : 'banner-bad'}`}
+          role="status"
         >
-          <div
-            className="big-number"
-            style={{ color: remainingToday < 0 ? 'var(--bad)' : 'var(--text)' }}
-          >
-            {formatMoney(remainingToday, settings.currencySymbol)}
-          </div>
+          Night check: Spent {formatMoney(spentTodayMinor, settings.currencySymbol)} of{' '}
+          {formatMoney(effectiveMinor, settings.currencySymbol)} today.{' '}
+          {diff >= 0
+            ? `Under by ${formatMoney(diff, settings.currencySymbol)}.`
+            : `Over by ${formatMoney(Math.abs(diff), settings.currencySymbol)}.`}
+        </div>
+      )}
 
-          <div className="stack-sm">
-            <div className="progress-track" aria-hidden="true">
-              <div
-                className={`progress-fill ${todayStatus.fill}`}
-                style={{ width: `${todayPct}%` }}
-              />
-            </div>
-            <div className="muted tabular-nums">
-              Spent {formatMoney(spentTodayMinor, settings.currencySymbol)} of{' '}
-              {formatMoney(effectiveMinor, settings.currencySymbol)} daily limit
-              {yesterdayOverspendMinor > 0 &&
-                ` (lowered by ${formatMoney(yesterdayOverspendMinor, settings.currencySymbol)} from yesterday's overspend)`}
-            </div>
-          </div>
+      {(dueToday.length > 0 || dueSoon.length > 0) && (
+        <div className="banner banner-warn row">
+          <span>
+            {dueToday.length > 0
+              ? `${dueToday.length} bill due today`
+              : `${dueSoon.length} bill due within 3 days`}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={onGoBills}>
+            View bills
+          </button>
+        </div>
+      )}
 
-          <div className="stack-sm">
-            <button type="button" className="btn btn-primary btn-full" onClick={onGoSpend}>
-              <Icon name="plus" size={18} />
-              <span>Log Spend</span>
+      {lastMonthUnpaid.length > 0 && (
+        <div className="banner banner-warn row">
+          <span>
+            Last month&apos;s unpaid splits: {lastMonthUnpaid.length} pending (
+            {formatMoney(lastMonthUnpaidMinor, settings.currencySymbol)})
+          </span>
+          <button type="button" className="btn btn-sm" onClick={onGoSplit}>
+            Settle
+          </button>
+        </div>
+      )}
+
+      <section className="card card-hero">
+        <div className="row">
+          <span className="muted">Left to spend today</span>
+          <span className="badge badge-good">{streak} day streak</span>
+        </div>
+
+        <div
+          className="big-number"
+          style={{ color: remainingToday < 0 ? 'var(--bad)' : 'var(--text)' }}
+        >
+          {formatMoney(remainingToday, settings.currencySymbol)}
+        </div>
+
+        <div className="muted">
+          Spent {formatMoney(spentTodayMinor, settings.currencySymbol)} of{' '}
+          {formatMoney(effectiveMinor, settings.currencySymbol)} today
+          {yesterdayOverspendMinor > 0 &&
+            ` (lowered by ${formatMoney(yesterdayOverspendMinor, settings.currencySymbol)} from yesterday)`}
+        </div>
+
+        <button className="btn btn-primary" onClick={onGoSpend}>
+          + Log Spend
+        </button>
+
+        {!hasLoggedToday && (
+          <button className="btn" onClick={onLogNoSpend}>
+            Mark No Spend Today
+          </button>
+        )}
+      </section>
+
+      {cycle ? (
+        <section className="card">
+          <div className="row">
+            <strong>Payday Plan</strong>
+            <span className="muted">
+              {formatDate(cycle.paydayDate, settings.dateFormat)}
+            </span>
+          </div>
+          <div className="row">
+            <span>Needs ({cycle.needsPercent}%)</span>
+            <strong>{formatMoney(cycle.needsAmountMinor, settings.currencySymbol)}</strong>
+          </div>
+          <div className="row">
+            <span>Wants ({cycle.wantsPercent}%)</span>
+            <strong>{formatMoney(cycle.wantsAmountMinor, settings.currencySymbol)}</strong>
+          </div>
+          <div className="row">
+            <span>Savings ({cycle.savingsPercent}%)</span>
+            <strong>{formatMoney(cycle.savingsAmountMinor, settings.currencySymbol)}</strong>
+          </div>
+          {paydayDraftStep !== null ? (
+            <>
+              <div className="muted">Update in progress (Step {paydayDraftStep} of 5)</div>
+              <div className="row">
+                <button type="button" className="btn btn-sm btn-primary" onClick={onStartPaydayWizard}>
+                  Resume Payday Plan
+                </button>
+                <button type="button" className="btn btn-sm" onClick={onDiscardPaydayDraft}>
+                  Discard Draft
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="button" className="btn btn-sm" onClick={onStartPaydayWizard}>
+              Update Payday Plan
             </button>
-
-            {!hasLoggedToday && (
-              <button type="button" className="btn btn-full" onClick={onLogNoSpend}>
-                Mark No Spend Today
+          )}
+        </section>
+      ) : (
+        <section className="card">
+          <strong>
+            {paydayDraftStep !== null ? 'Resume your Payday Plan' : 'Set up your Payday Plan'}
+          </strong>
+          <p className="muted" style={{ margin: 0 }}>
+            {paydayDraftStep !== null
+              ? `In progress at Step ${paydayDraftStep} of 5. Your entered values are saved.`
+              : 'Enter your salary to split it into Needs, Wants, and Savings.'}
+          </p>
+          <div className="row">
+            <button type="button" className="btn btn-primary" onClick={onStartPaydayWizard}>
+              {paydayDraftStep !== null ? 'Resume Payday Plan' : 'Start 5-Minute Payday Plan'}
+            </button>
+            {paydayDraftStep !== null && (
+              <button type="button" className="btn btn-sm" onClick={onDiscardPaydayDraft}>
+                Discard
               </button>
             )}
           </div>
-        </Card>
+        </section>
+      )}
 
-        {cycle ? (
-          <Card
-            title="Payday Plan"
-            subtitle={`Started ${formatDate(cycle.paydayDate, settings.dateFormat)} · Salary ${formatMoney(cycle.salaryMinor, settings.currencySymbol)}`}
-            action={
-              <button type="button" className="btn btn-sm" onClick={onStartPaydayWizard}>
-                Update Plan
-              </button>
-            }
+      <section className="card">
+        <div className="row">
+          <div>
+            <strong>Food Budget</strong>
+            <div className="muted">{foodStatus.periodLabel}</div>
+          </div>
+          <span
+            className={`badge ${
+              foodStatus.allocatedMinor === 0
+                ? 'badge-warn'
+                : foodStatus.remainingMinor < 0
+                  ? 'badge-bad'
+                  : 'badge-good'
+            }`}
           >
-            <div className="stack-md">
-              <div className="stack-sm">
-                <div className="row">
-                  <strong>Needs ({cycle.needsPercent}%)</strong>
-                  <span className="muted tabular-nums">
-                    {formatMoney(needsLeftMinor, settings.currencySymbol)} left of{' '}
-                    {formatMoney(cycle.needsAmountMinor, settings.currencySymbol)}
-                  </span>
-                </div>
-                <div className="progress-track" aria-hidden="true">
-                  <div
-                    className={`progress-fill ${needsPctUsed >= 90 ? 'progress-fill--warn' : ''}`}
-                    style={{ width: `${needsPctUsed}%` }}
-                  />
-                </div>
-              </div>
+            {foodStatus.allocatedMinor === 0
+              ? 'Not set'
+              : foodStatus.remainingMinor < 0
+                ? 'Over budget'
+                : `${formatMoney(foodStatus.remainingMinor, settings.currencySymbol)} left`}
+          </span>
+        </div>
+        <div className="row">
+          <span>Allocated</span>
+          <strong>{formatMoney(foodStatus.allocatedMinor, settings.currencySymbol)}</strong>
+        </div>
+        <div className="row">
+          <span>Spent on Food</span>
+          <strong>{formatMoney(foodStatus.spentMinor, settings.currencySymbol)}</strong>
+        </div>
+        <div className="progress-track">
+          <div
+            className="progress-fill"
+            style={{
+              width: `${
+                foodStatus.allocatedMinor > 0
+                  ? Math.min(100, Math.round((foodStatus.spentMinor / foodStatus.allocatedMinor) * 100))
+                  : 0
+              }%`,
+              background: foodStatus.remainingMinor < 0 ? 'var(--bad)' : 'var(--good)',
+            }}
+          />
+        </div>
+        <button type="button" className="btn btn-primary" onClick={onGoFood}>
+          Food Budget &amp; Generate Bill
+        </button>
+      </section>
 
-              <div className="stack-sm">
-                <div className="row">
-                  <strong>Wants ({cycle.wantsPercent}%)</strong>
-                  <span className="muted tabular-nums">
-                    {formatMoney(wantsLeftMinor, settings.currencySymbol)} left of{' '}
-                    {formatMoney(cycle.wantsAmountMinor, settings.currencySymbol)}
-                  </span>
-                </div>
-                <div className="progress-track" aria-hidden="true">
-                  <div
-                    className={`progress-fill ${wantsPctUsed >= 90 ? 'progress-fill--warn' : ''}`}
-                    style={{ width: `${wantsPctUsed}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="card-subtle">
-                <div className="row">
-                  <span>Savings ({cycle.savingsPercent}%)</span>
-                  <strong className="tabular-nums" style={{ color: 'var(--good)' }}>
-                    {formatMoney(cycle.savingsAmountMinor, settings.currencySymbol)}
-                  </strong>
-                </div>
-                <span className="muted">Set aside first on payday</span>
-              </div>
+      <section className="card">
+        <strong>Petrol &amp; Google Split</strong>
+        <div className="row">
+          <div>
+            <div>Petrol ({petrolSummary.periodLabel})</div>
+            <div className="muted">
+              {petrolSummary.fillUpsCount} fill-ups
+              {petrolSummary.totalLiters > 0 ? ` · ${petrolSummary.totalLiters} L` : ''}
             </div>
-          </Card>
-        ) : (
-          <Card title="Payday Plan">
-            <EmptyState
-              title="Set up your salary split"
-              description="Enter your salary once to automatically calculate your Needs, Wants, Savings, and daily limit."
-              action={
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={onStartPaydayWizard}
-                >
-                  Start 5-Minute Payday Plan
-                </button>
-              }
-            />
-          </Card>
-        )}
-      </div>
+          </div>
+          <strong>{formatMoney(petrolSummary.totalSpentMinor, settings.currencySymbol)}</strong>
+        </div>
+        <div className="row">
+          <div>
+            <div>Google Split</div>
+            <div className="muted">Pending to collect</div>
+          </div>
+          <strong>{formatMoney(pendingSplitMinor, settings.currencySymbol)}</strong>
+        </div>
+        <div className="row">
+          <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={onGoPetrol}>
+            Petrol Expense
+          </button>
+          <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={onGoSplit}>
+            Google Split
+          </button>
+        </div>
+      </section>
     </>
   );
 }

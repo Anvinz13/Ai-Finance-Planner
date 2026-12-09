@@ -1,52 +1,229 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppLogo } from './components/AppLogo';
-import { PaydayWizard } from './components/PaydayWizard';
-import { Icon, type IconName } from './components/ui';
-import { DEFAULT_SETTINGS, loadLocalSnapshot, saveLocalRecord } from './db/localDb';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import {
+  BillsIcon,
+  CoachIcon,
+  FoodIcon,
+  GoalsIcon,
+  HomeIcon,
+  MoreIcon,
+  PetrolIcon,
+  ReportIcon,
+  SettingsIcon,
+  SpendIcon,
+  SplitIcon,
+} from './components/Icons';
+import { ToastHost, type ToastMessage } from './components/ToastHost';
+import {
+  clearPaydayDraft,
+  DEFAULT_SETTINGS,
+  loadLocalSnapshot,
+  loadPaydayDraft,
+  saveLocalRecord,
+  savePaydayDraft,
+} from './db/localDb';
 import { syncWithServer } from './db/syncService';
-import { getActivePaydayCycle, getNextBillDueDate, todayIso } from './domain/finance';
-import { BillsScreen } from './screens/BillsScreen';
-import { GoalsScreen } from './screens/GoalsScreen';
+import {
+  getActivePaydayCycle,
+  getNextBillDueDate,
+  getParticipantPaidMinor,
+  getPaydayCycleForDate,
+  parseSplitParticipants,
+  todayIso,
+} from './domain/finance';
+import type { SplitPrefill } from './screens/GoogleSplitScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { InsightsScreen } from './screens/InsightsScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
 import { SpendLogScreen } from './screens/SpendLogScreen';
+
+const PaydayWizard = lazy(() =>
+  import('./components/PaydayWizard').then((m) => ({ default: m.PaydayWizard })),
+);
+const BillsScreen = lazy(() =>
+  import('./screens/BillsScreen').then((m) => ({ default: m.BillsScreen })),
+);
+const CoachScreen = lazy(() =>
+  import('./screens/CoachScreen').then((m) => ({ default: m.CoachScreen })),
+);
+const FoodBudgetScreen = lazy(() =>
+  import('./screens/FoodBudgetScreen').then((m) => ({ default: m.FoodBudgetScreen })),
+);
+const GoalsScreen = lazy(() =>
+  import('./screens/GoalsScreen').then((m) => ({ default: m.GoalsScreen })),
+);
+const GoogleSplitScreen = lazy(() =>
+  import('./screens/GoogleSplitScreen').then((m) => ({ default: m.GoogleSplitScreen })),
+);
+const MonthlyReportScreen = lazy(() =>
+  import('./screens/MonthlyReportScreen').then((m) => ({ default: m.MonthlyReportScreen })),
+);
+const PetrolScreen = lazy(() =>
+  import('./screens/PetrolScreen').then((m) => ({ default: m.PetrolScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
 import type {
   Bill,
   BillCategory,
   BillRepeat,
   DailyLimitOverride,
+  ExpenseSplit,
+  FoodBill,
+  FoodBillLineItem,
+  FoodMenuItem,
   PaydayCycle,
+  PaydayPlanDraft,
+  PetrolExpense,
   SavingGoal,
   SpendBucket,
   SpendEntry,
+  SplitMode,
+  SplitParticipant,
+  SplitSourceType,
   UserSettings,
 } from './types/models';
 
 type Screen =
   | 'home'
+  | 'food'
   | 'spend'
+  | 'petrol'
   | 'bills'
+  | 'split'
   | 'goals'
-  | 'insights'
+  | 'coach'
+  | 'report'
   | 'settings'
   | 'payday';
 
-const PRIMARY_NAV: { id: Screen; label: string; short: string; icon: IconName }[] = [
-  { id: 'home', label: 'Home', short: 'Home', icon: 'home' },
-  { id: 'spend', label: 'Spend', short: 'Spend', icon: 'spend' },
-  { id: 'bills', label: 'Bills', short: 'Bills', icon: 'bills' },
-  { id: 'goals', label: 'Goals', short: 'Goals', icon: 'goals' },
-  { id: 'insights', label: 'Insights', short: 'Insights', icon: 'insights' },
+const VALID_SCREENS = new Set<Screen>([
+  'home',
+  'food',
+  'spend',
+  'petrol',
+  'bills',
+  'split',
+  'goals',
+  'coach',
+  'report',
+  'settings',
+  'payday',
+]);
+
+function parseScreenFromHash(): Screen {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim() as Screen;
+  return VALID_SCREENS.has(raw) ? raw : 'home';
+}
+
+function getInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem('afp-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+}
+
+const SCREEN_ICONS: Record<Screen, ReactNode> = {
+  home: <HomeIcon size={18} />,
+  spend: <SpendIcon size={18} />,
+  bills: <BillsIcon size={18} />,
+  goals: <GoalsIcon size={18} />,
+  coach: <CoachIcon size={18} />,
+  food: <FoodIcon size={18} />,
+  petrol: <PetrolIcon size={18} />,
+  split: <SplitIcon size={18} />,
+  report: <ReportIcon size={18} />,
+  settings: <SettingsIcon size={18} />,
+  payday: <GoalsIcon size={18} />,
+};
+
+const PRIMARY_NAV: { id: Screen; label: string; short: string }[] = [
+  { id: 'home', label: 'Home', short: 'Home' },
+  { id: 'spend', label: 'Log Spend', short: 'Spend' },
+  { id: 'bills', label: 'Bills', short: 'Bills' },
+  { id: 'goals', label: 'Goals', short: 'Goals' },
 ];
 
+const DESKTOP_PRIMARY_NAV: { id: Screen; label: string }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'food', label: 'Food Budget' },
+  { id: 'spend', label: 'Log Spend' },
+  { id: 'petrol', label: 'Petrol Expense' },
+  { id: 'bills', label: 'Bills' },
+  { id: 'split', label: 'Google Split' },
+  { id: 'goals', label: 'Goals' },
+  { id: 'coach', label: 'Coach' },
+];
+
+const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
+  { id: 'food', label: 'Food Budget' },
+  { id: 'petrol', label: 'Petrol Expense' },
+  { id: 'split', label: 'Google Split' },
+  { id: 'coach', label: 'Money Coach' },
+  { id: 'report', label: 'Monthly Report' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const SECONDARY_NAV: { id: Screen; label: string }[] = [
+  { id: 'report', label: 'Report' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const SCREEN_TITLES: Record<Screen, string> = {
+  home: "Today's Overview",
+  food: 'Food Budget & Bills',
+  spend: 'Log Spend',
+  petrol: 'Petrol Expense',
+  bills: 'Bills & Due Dates',
+  split: 'Google Split',
+  goals: 'Saving Goals',
+  coach: 'Money Coach',
+  report: 'Monthly Report',
+  settings: 'Settings',
+  payday: '5-Minute Payday Plan',
+};
+
 export function App() {
-  const [screen, setScreen] = useState<Screen>('home');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [screen, setScreenState] = useState<Screen>(() => parseScreenFromHash());
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => getInitialTheme());
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [localLoadError, setLocalLoadError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState('Offline ready');
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+
+  const setScreen = useCallback((next: Screen) => {
+    setScreenState(next);
+    setMoreOpen(false);
+    const targetHash = `#/${next}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'good') => {
+    const id = crypto.randomUUID();
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
 
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [cycles, setCycles] = useState<PaydayCycle[]>([]);
@@ -54,17 +231,12 @@ export function App() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [goals, setGoals] = useState<SavingGoal[]>([]);
   const [overrides, setOverrides] = useState<DailyLimitOverride[]>([]);
-
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 3000);
-  }, []);
+  const [foodMenuItems, setFoodMenuItems] = useState<FoodMenuItem[]>([]);
+  const [foodBills, setFoodBills] = useState<FoodBill[]>([]);
+  const [petrolExpenses, setPetrolExpenses] = useState<PetrolExpense[]>([]);
+  const [expenseSplits, setExpenseSplits] = useState<ExpenseSplit[]>([]);
+  const [splitPrefill, setSplitPrefill] = useState<SplitPrefill | null>(null);
+  const [paydayDraft, setPaydayDraft] = useState<PaydayPlanDraft | null>(() => loadPaydayDraft());
 
   const reloadLocal = async () => {
     const snap = await loadLocalSnapshot();
@@ -74,29 +246,85 @@ export function App() {
     setBills(snap.bills);
     setGoals(snap.savingGoals);
     setOverrides(snap.dailyLimitOverrides);
+    setFoodMenuItems(snap.foodMenuItems);
+    setFoodBills(snap.foodBills);
+    setPetrolExpenses(snap.petrolExpenses);
+    setExpenseSplits(snap.expenseSplits);
   };
 
-  const runSync = async (manual = false) => {
+  const runSync = async () => {
     const res = await syncWithServer();
     setSyncStatus(res.message);
     if (res.ok) {
+      setLocalLoadError(null);
       await reloadLocal();
     }
-    if (manual) {
-      showToast(res.message);
-    }
+    return res;
   };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('afp-theme', theme);
+    } catch {
+      // Ignore storage write errors
+    }
   }, [theme]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setScreenState(parseScreenFromHash());
+      setMoreOpen(false);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreOpen]);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
-      await reloadLocal();
-      if (mounted) setLoading(false);
-      await runSync();
+      let failedLocalLoad = false;
+      try {
+        await reloadLocal();
+        if (mounted) setLocalLoadError(null);
+      } catch (err) {
+        failedLocalLoad = true;
+        console.error('Failed to load local database:', err);
+        if (mounted) {
+          const isBlocked =
+            err instanceof Error && err.message.toLowerCase().includes('blocked');
+          const msg = isBlocked
+            ? 'Local storage upgrade is blocked by another open tab. Close other tabs of this app and click Retry.'
+            : 'Could not open local browser storage. Running with temporary defaults.';
+          setLocalLoadError(msg);
+          setSyncStatus(isBlocked ? 'Storage upgrade blocked' : 'Local storage error');
+        }
+      } finally {
+        if (mounted) setLoading(false);
+      }
+
+      const res = await syncWithServer();
+      if (!mounted) return;
+      if (res.ok) {
+        setSyncStatus(res.message);
+        try {
+          await reloadLocal();
+          if (mounted) setLocalLoadError(null);
+        } catch {
+          // Keep current state if local storage remains unavailable
+        }
+      } else if (!failedLocalLoad) {
+        setSyncStatus(res.message);
+      }
     })();
 
     const onOnline = () => void runSync();
@@ -104,16 +332,15 @@ export function App() {
     return () => {
       mounted = false;
       window.removeEventListener('online', onOnline);
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
   const activeCycle = getActivePaydayCycle(cycles);
 
-  const handleSaveSettings = async (updated: UserSettings, message = 'Settings saved') => {
+  const handleSaveSettings = async (updated: UserSettings) => {
     setSettings(updated);
     await saveLocalRecord('settings', updated);
-    showToast(message);
+    showToast('Settings saved');
     void runSync();
   };
 
@@ -122,11 +349,11 @@ export function App() {
     bucket: SpendBucket;
     category: string;
     note: string | null;
-    spendDate?: string;
+    petrolLiters?: number | null;
+    petrolOdometerKm?: number | null;
   }) => {
-    const today = todayIso();
-    const spendDate = input.spendDate || today;
     const now = new Date().toISOString();
+    const today = todayIso();
     const entry: SpendEntry = {
       id: crypto.randomUUID(),
       paydayCycleId: activeCycle?.id ?? null,
@@ -134,7 +361,7 @@ export function App() {
       bucket: input.bucket,
       category: input.category,
       note: input.note,
-      spendDate,
+      spendDate: today,
       isNoSpend: false,
       createdAtUtc: now,
       updatedAtUtc: now,
@@ -142,14 +369,37 @@ export function App() {
     };
     setSpends((prev) => [entry, ...prev]);
     await saveLocalRecord('spendEntries', entry);
-    showToast(`${input.category} spend saved`);
-    if (spendDate === today) {
-      setScreen('home');
+
+    if (input.category === 'Petrol') {
+      const liters = input.petrolLiters ?? null;
+      const pricePerLiterMinor =
+        liters && liters > 0 ? Math.round(input.amountMinor / liters) : null;
+      const petrol: PetrolExpense = {
+        id: crypto.randomUUID(),
+        spendEntryId: entry.id,
+        amountMinor: input.amountMinor,
+        liters,
+        pricePerLiterMinor,
+        odometerKm: input.petrolOdometerKm ?? null,
+        stationName: null,
+        vehicleName: null,
+        expenseDate: today,
+        note: input.note,
+        paydayCycleId: activeCycle?.id ?? null,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+        isDeleted: false,
+      };
+      setPetrolExpenses((prev) => [petrol, ...prev]);
+      await saveLocalRecord('petrolExpenses', petrol);
     }
+
+    setScreen('home');
+    showToast(`${input.category} spend logged`);
     void runSync();
   };
 
-  const handleLogNoSpend = async (spendDate?: string) => {
+  const handleLogNoSpend = async () => {
     const now = new Date().toISOString();
     const entry: SpendEntry = {
       id: crypto.randomUUID(),
@@ -158,7 +408,7 @@ export function App() {
       bucket: 'Needs',
       category: 'No Spend',
       note: null,
-      spendDate: spendDate || todayIso(),
+      spendDate: todayIso(),
       isNoSpend: true,
       createdAtUtc: now,
       updatedAtUtc: now,
@@ -166,22 +416,58 @@ export function App() {
     };
     setSpends((prev) => [entry, ...prev]);
     await saveLocalRecord('spendEntries', entry);
-    showToast('No Spend Day logged');
+    showToast('No Spend day recorded!');
     void runSync();
   };
 
-  const handleDeleteSpend = async (id: string) => {
+  const performDeleteSpend = async (id: string) => {
     const target = spends.find((s) => s.id === id);
     if (!target) return;
+    const now = new Date().toISOString();
     const deleted: SpendEntry = {
       ...target,
       isDeleted: true,
-      updatedAtUtc: new Date().toISOString(),
+      updatedAtUtc: now,
     };
     setSpends((prev) => prev.filter((s) => s.id !== id));
     await saveLocalRecord('spendEntries', deleted);
-    showToast('Spend entry deleted');
+
+    const linkedFoodBill = foodBills.find((fb) => fb.spendEntryId === id);
+    if (linkedFoodBill) {
+      setFoodBills((prev) => prev.filter((fb) => fb.id !== linkedFoodBill.id));
+      await saveLocalRecord('foodBills', {
+        ...linkedFoodBill,
+        isDeleted: true,
+        updatedAtUtc: now,
+      });
+    }
+
+    const linkedPetrol = petrolExpenses.find((p) => p.spendEntryId === id);
+    if (linkedPetrol) {
+      setPetrolExpenses((prev) => prev.filter((p) => p.id !== linkedPetrol.id));
+      await saveLocalRecord('petrolExpenses', {
+        ...linkedPetrol,
+        isDeleted: true,
+        updatedAtUtc: now,
+      });
+    }
+
+    showToast('Spend deleted', 'info');
     void runSync();
+  };
+
+  const handleDeleteSpend = (id: string) => {
+    const target = spends.find((s) => s.id === id);
+    if (!target) return;
+    setConfirmState({
+      title: 'Delete spend entry?',
+      message: `Remove "${target.isNoSpend ? 'No Spend Day' : target.category}" from your spend log? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      onConfirm: () => {
+        setConfirmState(null);
+        void performDeleteSpend(id);
+      },
+    });
   };
 
   const handleAddBill = async (input: {
@@ -214,11 +500,12 @@ export function App() {
     const now = new Date().toISOString();
     const today = todayIso();
 
+    // Deduct from Needs first
     const spend: SpendEntry = {
       id: crypto.randomUUID(),
       paydayCycleId: activeCycle?.id ?? null,
       amountMinor: bill.amountMinor,
-      bucket: bill.category === 'Split' ? 'Wants' : 'Needs',
+      bucket: 'Needs',
       category: bill.category,
       note: `Bill: ${bill.name}`,
       spendDate: today,
@@ -241,7 +528,7 @@ export function App() {
     void runSync();
   };
 
-  const handleDeleteBill = async (id: string) => {
+  const performDeleteBill = async (id: string) => {
     const target = bills.find((b) => b.id === id);
     if (!target) return;
     setBills((prev) => prev.filter((b) => b.id !== id));
@@ -250,8 +537,22 @@ export function App() {
       isDeleted: true,
       updatedAtUtc: new Date().toISOString(),
     });
-    showToast(`Bill "${target.name}" deleted`);
+    showToast(`Bill "${target.name}" deleted`, 'info');
     void runSync();
+  };
+
+  const handleDeleteBill = (id: string) => {
+    const target = bills.find((b) => b.id === id);
+    if (!target) return;
+    setConfirmState({
+      title: 'Delete bill?',
+      message: `Delete "${target.name}"? Any future due reminders for this bill will stop.`,
+      confirmLabel: 'Delete Bill',
+      onConfirm: () => {
+        setConfirmState(null);
+        void performDeleteBill(id);
+      },
+    });
   };
 
   const handleAddGoal = async (input: {
@@ -288,7 +589,7 @@ export function App() {
     void runSync();
   };
 
-  const handleDeleteGoal = async (id: string) => {
+  const performDeleteGoal = async (id: string) => {
     const target = goals.find((g) => g.id === id);
     if (!target) return;
     setGoals((prev) => prev.filter((g) => g.id !== id));
@@ -297,8 +598,22 @@ export function App() {
       isDeleted: true,
       updatedAtUtc: new Date().toISOString(),
     });
-    showToast(`Goal "${target.name}" deleted`);
+    showToast(`Goal "${target.name}" deleted`, 'info');
     void runSync();
+  };
+
+  const handleDeleteGoal = (id: string) => {
+    const target = goals.find((g) => g.id === id);
+    if (!target) return;
+    setConfirmState({
+      title: 'Delete saving goal?',
+      message: `Remove "${target.name}" and its progress? This cannot be undone.`,
+      confirmLabel: 'Delete Goal',
+      onConfirm: () => {
+        setConfirmState(null);
+        void performDeleteGoal(id);
+      },
+    });
   };
 
   const handleSetTodayOverride = async (limitMinor: number, reason: string) => {
@@ -312,8 +627,45 @@ export function App() {
     };
     setOverrides((prev) => [...prev.filter((o) => o.date !== override.date), override]);
     await saveLocalRecord('dailyLimitOverrides', override);
-    showToast("Today's daily limit updated");
     void runSync();
+  };
+
+  const createInitialPaydayDraft = (): PaydayPlanDraft => {
+    const sourceCycle = activeCycle && !activeCycle.wizardSkipped ? activeCycle : null;
+    return {
+      step: 1,
+      salaryText: sourceCycle ? String(sourceCycle.salaryMinor / 100) : '50000',
+      paydayDate: sourceCycle ? sourceCycle.paydayDate : todayIso(),
+      needsPctText: String(sourceCycle ? sourceCycle.needsPercent : settings.needsPercent),
+      wantsPctText: String(sourceCycle ? sourceCycle.wantsPercent : settings.wantsPercent),
+      savingsPctText: String(sourceCycle ? sourceCycle.savingsPercent : settings.savingsPercent),
+      dailyLimitText: settings.baseDailyLimitMinor
+        ? String(settings.baseDailyLimitMinor / 100)
+        : '',
+      warnSkip: false,
+    };
+  };
+
+  const openPaydayWizard = () => {
+    if (!paydayDraft) {
+      const initial = createInitialPaydayDraft();
+      setPaydayDraft(initial);
+      savePaydayDraft(initial);
+    }
+    setScreen('payday');
+  };
+
+  const handlePaydayDraftChange = (next: PaydayPlanDraft) => {
+    setPaydayDraft(next);
+    savePaydayDraft(next);
+  };
+
+  const handleDiscardPaydayDraft = () => {
+    setPaydayDraft(null);
+    clearPaydayDraft();
+    if (screen === 'payday') {
+      setScreen('home');
+    }
   };
 
   const handlePaydayComplete = async (
@@ -331,53 +683,362 @@ export function App() {
       baseDailyLimitMinor,
       updatedAtUtc: new Date().toISOString(),
     };
-    await handleSaveSettings(updatedSettings, 'Payday plan saved');
+    await handleSaveSettings(updatedSettings);
+    setPaydayDraft(null);
+    clearPaydayDraft();
     setScreen('home');
   };
 
   const handlePaydaySkip = async (cycle: PaydayCycle) => {
     setCycles((prev) => [cycle, ...prev]);
     await saveLocalRecord('paydayCycles', cycle);
-    showToast('Payday plan skipped for now');
+    setPaydayDraft(null);
+    clearPaydayDraft();
     setScreen('home');
     void runSync();
   };
 
+  const handleAllocateFoodBudget = async (foodBudgetMinor: number) => {
+    await handleSaveSettings({
+      ...settings,
+      foodBudgetMinor,
+      updatedAtUtc: new Date().toISOString(),
+    });
+  };
+
+  const handleAddFoodMenuItem = async (input: {
+    name: string;
+    category: string;
+    priceMinor: number;
+  }) => {
+    const item: FoodMenuItem = {
+      id: crypto.randomUUID(),
+      name: input.name,
+      category: input.category,
+      priceMinor: input.priceMinor,
+      updatedAtUtc: new Date().toISOString(),
+      isDeleted: false,
+    };
+    setFoodMenuItems((prev) => [...prev, item]);
+    await saveLocalRecord('foodMenuItems', item);
+    void runSync();
+  };
+
+  const handleDeleteFoodMenuItem = async (id: string) => {
+    const target = foodMenuItems.find((i) => i.id === id);
+    if (!target) return;
+    setFoodMenuItems((prev) => prev.filter((i) => i.id !== id));
+    await saveLocalRecord('foodMenuItems', {
+      ...target,
+      isDeleted: true,
+      updatedAtUtc: new Date().toISOString(),
+    });
+    void runSync();
+  };
+
+  const handleGenerateFoodBill = (input: {
+    items: FoodBillLineItem[];
+    totalAmountMinor: number;
+    bucket: SpendBucket;
+    note: string | null;
+  }): FoodBill => {
+    const now = new Date().toISOString();
+    const today = todayIso();
+    const billNumber = `FB-${String(foodBills.length + 101)}`;
+    const summaryItems = input.items.map((i) => `${i.name} ×${i.quantity}`).join(', ');
+    const spendNote = input.note ? `${billNumber}: ${summaryItems} (${input.note})` : `${billNumber}: ${summaryItems}`;
+
+    const spend: SpendEntry = {
+      id: crypto.randomUUID(),
+      paydayCycleId: activeCycle?.id ?? null,
+      amountMinor: input.totalAmountMinor,
+      bucket: input.bucket,
+      category: 'Food',
+      note: spendNote,
+      spendDate: today,
+      isNoSpend: false,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+
+    const bill: FoodBill = {
+      id: crypto.randomUUID(),
+      billNumber,
+      itemsJson: JSON.stringify(input.items),
+      totalAmountMinor: input.totalAmountMinor,
+      bucket: input.bucket,
+      billDate: today,
+      note: input.note,
+      spendEntryId: spend.id,
+      paydayCycleId: activeCycle?.id ?? null,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+
+    setSpends((prev) => [spend, ...prev]);
+    setFoodBills((prev) => [bill, ...prev]);
+    void Promise.all([
+      saveLocalRecord('spendEntries', spend),
+      saveLocalRecord('foodBills', bill),
+    ]).then(() => void runSync());
+
+    return bill;
+  };
+
+  const handleDeleteFoodBill = async (bill: FoodBill) => {
+    const now = new Date().toISOString();
+    setFoodBills((prev) => prev.filter((b) => b.id !== bill.id));
+    await saveLocalRecord('foodBills', {
+      ...bill,
+      isDeleted: true,
+      updatedAtUtc: now,
+    });
+
+    if (bill.spendEntryId) {
+      const linkedSpend = spends.find((s) => s.id === bill.spendEntryId);
+      if (linkedSpend) {
+        setSpends((prev) => prev.filter((s) => s.id !== linkedSpend.id));
+        await saveLocalRecord('spendEntries', {
+          ...linkedSpend,
+          isDeleted: true,
+          updatedAtUtc: now,
+        });
+      }
+    }
+    void runSync();
+  };
+
+  const handleAddPetrolExpense = async (input: {
+    amountMinor: number;
+    liters: number | null;
+    pricePerLiterMinor: number | null;
+    odometerKm: number | null;
+    stationName: string | null;
+    vehicleName: string | null;
+    expenseDate: string;
+    note: string | null;
+  }) => {
+    const now = new Date().toISOString();
+    const noteParts = [input.stationName, input.vehicleName, input.note].filter(Boolean);
+    const spend: SpendEntry = {
+      id: crypto.randomUUID(),
+      paydayCycleId: activeCycle?.id ?? null,
+      amountMinor: input.amountMinor,
+      bucket: 'Needs',
+      category: 'Petrol',
+      note: noteParts.length > 0 ? noteParts.join(' · ') : null,
+      spendDate: input.expenseDate,
+      isNoSpend: false,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+
+    const petrol: PetrolExpense = {
+      id: crypto.randomUUID(),
+      spendEntryId: spend.id,
+      amountMinor: input.amountMinor,
+      liters: input.liters,
+      pricePerLiterMinor: input.pricePerLiterMinor,
+      odometerKm: input.odometerKm,
+      stationName: input.stationName,
+      vehicleName: input.vehicleName,
+      expenseDate: input.expenseDate,
+      note: input.note,
+      paydayCycleId: activeCycle?.id ?? null,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+
+    setSpends((prev) => [spend, ...prev]);
+    setPetrolExpenses((prev) => [petrol, ...prev]);
+    await saveLocalRecord('spendEntries', spend);
+    await saveLocalRecord('petrolExpenses', petrol);
+    void runSync();
+  };
+
+  const handleDeletePetrolExpense = async (expense: PetrolExpense) => {
+    const now = new Date().toISOString();
+    setPetrolExpenses((prev) => prev.filter((p) => p.id !== expense.id));
+    await saveLocalRecord('petrolExpenses', {
+      ...expense,
+      isDeleted: true,
+      updatedAtUtc: now,
+    });
+
+    if (expense.spendEntryId) {
+      const linkedSpend = spends.find((s) => s.id === expense.spendEntryId);
+      if (linkedSpend) {
+        setSpends((prev) => prev.filter((s) => s.id !== linkedSpend.id));
+        await saveLocalRecord('spendEntries', {
+          ...linkedSpend,
+          isDeleted: true,
+          updatedAtUtc: now,
+        });
+      }
+    }
+    void runSync();
+  };
+
+  const handleOpenGoogleSplit = (prefill: SplitPrefill) => {
+    setSplitPrefill(prefill);
+    setScreen('split');
+  };
+
+  const handleCreateSplit = async (input: {
+    title: string;
+    totalAmountMinor: number;
+    splitMode: SplitMode;
+    participants: SplitParticipant[];
+    sourceType: SplitSourceType;
+    sourceId: string | null;
+    bucket: SpendBucket;
+    note: string | null;
+    splitDate: string;
+  }) => {
+    const now = new Date().toISOString();
+    const split: ExpenseSplit = {
+      id: crypto.randomUUID(),
+      title: input.title,
+      totalAmountMinor: input.totalAmountMinor,
+      splitMode: input.splitMode,
+      paidBy: 'You',
+      participantsJson: JSON.stringify(input.participants),
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      bucket: input.bucket,
+      note: input.note,
+      splitDate: input.splitDate || todayIso(),
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    setExpenseSplits((prev) => [split, ...prev]);
+    await saveLocalRecord('expenseSplits', split);
+    void runSync();
+  };
+
+  const handleSettleSplitParticipant = async (
+    split: ExpenseSplit,
+    participantId: string,
+    amountMinor: number,
+    bucket: SpendBucket,
+  ) => {
+    const now = new Date().toISOString();
+    const today = todayIso();
+    const participants = parseSplitParticipants(split.participantsJson);
+    const target = participants.find((p) => p.id === participantId && !p.isSelf);
+    if (!target) return;
+
+    const alreadyPaid = getParticipantPaidMinor(target);
+    const remaining = Math.max(0, target.shareMinor - alreadyPaid);
+    if (remaining <= 0) return;
+
+    const appliedMinor = Math.min(amountMinor, remaining);
+    if (appliedMinor <= 0) return;
+
+    const updatedParticipants = participants.map((p) => {
+      if (p.id !== participantId) return p;
+      const nextPaid = alreadyPaid + appliedMinor;
+      return {
+        ...p,
+        paidMinor: nextPaid,
+        paidDate: today,
+        isPaid: nextPaid >= p.shareMinor,
+      };
+    });
+
+    const updatedSplit: ExpenseSplit = {
+      ...split,
+      participantsJson: JSON.stringify(updatedParticipants),
+      updatedAtUtc: now,
+    };
+
+    const targetCycle = getPaydayCycleForDate(cycles, split.splitDate);
+    const noteParts = [`Split: ${split.title} (${target.name})`];
+    if (split.note) noteParts.push(split.note);
+
+    // Use split.splitDate so settling last month's split this month still counts against last month's total.
+    const spendEntry: SpendEntry = {
+      id: crypto.randomUUID(),
+      paydayCycleId: targetCycle?.id ?? null,
+      amountMinor: appliedMinor,
+      bucket,
+      category: 'Google Split',
+      note: noteParts.join(' — '),
+      spendDate: split.splitDate,
+      isNoSpend: false,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+
+    setExpenseSplits((prev) => prev.map((s) => (s.id === split.id ? updatedSplit : s)));
+    setSpends((prev) => [spendEntry, ...prev]);
+    await saveLocalRecord('expenseSplits', updatedSplit);
+    await saveLocalRecord('spendEntries', spendEntry);
+    void runSync();
+  };
+
+  const handleDeleteSplit = async (id: string) => {
+    const target = expenseSplits.find((s) => s.id === id);
+    if (!target) return;
+    setExpenseSplits((prev) => prev.filter((s) => s.id !== id));
+    await saveLocalRecord('expenseSplits', {
+      ...target,
+      isDeleted: true,
+      updatedAtUtc: new Date().toISOString(),
+    });
+    void runSync();
+  };
+
+  const syncDotClass = syncStatus.toLowerCase().includes('error') || syncStatus.toLowerCase().includes('blocked')
+    ? 'bad'
+    : syncStatus.toLowerCase().includes('offline')
+      ? 'warn'
+      : '';
+
+  const isMoreActive = MORE_SHEET_NAV.some((item) => item.id === screen);
+
   if (loading) {
     return (
       <div className="app-shell">
-        <div className="main-content">
+        <main className="main-content" aria-busy="true" aria-label="Loading application">
           <div className="card">
-            <p className="muted" style={{ margin: 0 }}>
-              Loading your money plan...
-            </p>
+            <div className="skeleton" style={{ width: '45%', height: 18 }} />
+            <div className="skeleton" style={{ width: '65%', height: 40 }} />
+            <div className="skeleton" style={{ width: '80%', height: 14 }} />
+            <div className="skeleton" style={{ width: '100%', height: 48 }} />
           </div>
-        </div>
+          <div className="card">
+            <div className="skeleton" style={{ width: '50%', height: 18 }} />
+            <div className="skeleton" style={{ width: '100%', height: 14 }} />
+            <div className="skeleton" style={{ width: '90%', height: 14 }} />
+          </div>
+        </main>
       </div>
     );
   }
 
   return (
     <div className="app-shell">
-      <aside className="sidebar" aria-label="Main navigation">
+      <aside className="sidebar" aria-label="Desktop navigation">
         <div className="sidebar-brand">
-          <button type="button" className="brand-lockup" onClick={() => setScreen('home')}>
+          <div className="brand-lockup">
             <AppLogo size={30} className="app-logo" />
-            <span className="brand-name">AI Finance Planner</span>
-          </button>
-          <button
-            type="button"
-            className="sidebar-sync-btn"
-            onClick={() => void runSync(true)}
-            title="Sync with server"
-          >
-            <Icon name="sync" size={14} />
+            <span className="top-bar-title">AI Finance Planner</span>
+          </div>
+          <div className="sync-pill" title={syncStatus}>
+            <span className={`sync-dot ${syncDotClass}`} aria-hidden="true" />
             <span>{syncStatus}</span>
-          </button>
+          </div>
         </div>
 
-        <nav className="sidebar-nav" aria-label="Primary sections">
-          {PRIMARY_NAV.map((item) => (
+        <nav className="sidebar-nav">
+          {DESKTOP_PRIMARY_NAV.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -385,7 +1046,22 @@ export function App() {
               aria-current={screen === item.id ? 'page' : undefined}
               onClick={() => setScreen(item.id)}
             >
-              <Icon name={item.icon} size={18} />
+              {SCREEN_ICONS[item.id]}
+              <span>{item.label}</span>
+            </button>
+          ))}
+
+          <div className="sidebar-divider" />
+
+          {SECONDARY_NAV.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`sidebar-link ${screen === item.id ? 'active' : ''}`}
+              aria-current={screen === item.id ? 'page' : undefined}
+              onClick={() => setScreen(item.id)}
+            >
+              {SCREEN_ICONS[item.id]}
               <span>{item.label}</span>
             </button>
           ))}
@@ -394,166 +1070,235 @@ export function App() {
         <div className="sidebar-footer">
           <button
             type="button"
-            className={`sidebar-link ${screen === 'settings' ? 'active' : ''}`}
-            aria-current={screen === 'settings' ? 'page' : undefined}
-            onClick={() => setScreen('settings')}
+            className="btn btn-sm"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           >
-            <Icon name="settings" size={18} />
-            <span>Settings</span>
+            {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
           </button>
           <button
             type="button"
-            className="sidebar-link"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            className="btn btn-sm"
+            onClick={() => {
+              void runSync().then((res) => {
+                showToast(res.message, res.ok ? 'good' : 'info');
+              });
+            }}
           >
-            <Icon name={theme === 'light' ? 'moon' : 'sun'} size={18} />
-            <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+            Sync
           </button>
         </div>
       </aside>
 
       <div className="workspace-area">
         <header className="top-bar">
-          <button type="button" className="brand-lockup" onClick={() => setScreen('home')}>
+          <div className="brand-lockup">
             <AppLogo size={26} className="app-logo" />
-            <span className="brand-name">Finance Planner</span>
-          </button>
+            <span className="top-bar-title">{SCREEN_TITLES[screen]}</span>
+          </div>
           <div className="top-bar-actions">
             <button
               type="button"
-              className="btn btn-sm btn-icon"
-              onClick={() => void runSync(true)}
-              aria-label={`Sync (${syncStatus})`}
-              title={syncStatus}
+              className="sync-pill"
+              onClick={() => {
+                void runSync().then((res) => {
+                  showToast(res.message, res.ok ? 'good' : 'info');
+                });
+              }}
+              aria-label={`Sync status: ${syncStatus}. Tap to sync now.`}
             >
-              <Icon name="sync" size={18} />
+              <span className={`sync-dot ${syncDotClass}`} aria-hidden="true" />
+              <span>Sync</span>
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-icon"
+              className="btn btn-sm"
               onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-              title={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
             >
-              <Icon name={theme === 'light' ? 'moon' : 'sun'} size={18} />
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm btn-icon ${screen === 'settings' ? 'btn-primary' : ''}`}
-              onClick={() => setScreen('settings')}
-              aria-label="Settings"
-              aria-current={screen === 'settings' ? 'page' : undefined}
-              title="Settings"
-            >
-              <Icon name="settings" size={18} />
+              {theme === 'light' ? 'Dark' : 'Light'}
             </button>
           </div>
         </header>
 
         <header className="desktop-header">
-          <span className="desktop-header-status">
-            {activeCycle
-              ? `Active payday cycle: ${activeCycle.needsPercent}/${activeCycle.wantsPercent}/${activeCycle.savingsPercent} split`
-              : 'No payday plan set up yet'}
-          </span>
-          <div className="btn-group">
-            {screen !== 'spend' && screen !== 'payday' && (
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => setScreen('spend')}
-              >
-                <Icon name="plus" size={16} />
-                <span>Log Spend</span>
-              </button>
-            )}
-          </div>
+          <h1 className="desktop-header-title">{SCREEN_TITLES[screen]}</h1>
+          {screen !== 'spend' && screen !== 'payday' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => setScreen('spend')}
+            >
+              + Log Spend
+            </button>
+          )}
         </header>
 
-        <main className="main-content">
-          {screen === 'home' && (
-            <HomeScreen
-              settings={settings}
-              cycles={cycles}
-              spends={spends}
-              bills={bills}
-              overrides={overrides}
-              onGoSpend={() => setScreen('spend')}
-              onLogNoSpend={() => void handleLogNoSpend()}
-              onStartPaydayWizard={() => setScreen('payday')}
-              onGoBills={() => setScreen('bills')}
-            />
-          )}
+        <main className={`main-content ${screen === 'payday' ? 'main-content--narrow' : ''}`}>
+        {localLoadError && (
+          <div className="banner banner-info banner-row" role="alert">
+            <span>{localLoadError}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => window.location.reload()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        <Suspense
+          fallback={
+            <div className="card card-span-full" aria-busy="true" aria-label="Loading screen">
+              <div className="skeleton" style={{ width: '40%', height: 18 }} />
+              <div className="skeleton" style={{ width: '100%', height: 48 }} />
+              <div className="skeleton" style={{ width: '75%', height: 14 }} />
+            </div>
+          }
+        >
+        {screen === 'home' && (
+          <HomeScreen
+            settings={settings}
+            cycles={cycles}
+            spends={spends}
+            bills={bills}
+            overrides={overrides}
+            petrolExpenses={petrolExpenses}
+            expenseSplits={expenseSplits}
+            paydayDraftStep={paydayDraft?.step ?? null}
+            onGoSpend={() => setScreen('spend')}
+            onGoFood={() => setScreen('food')}
+            onGoPetrol={() => setScreen('petrol')}
+            onGoSplit={() => setScreen('split')}
+            onLogNoSpend={() => void handleLogNoSpend()}
+            onStartPaydayWizard={openPaydayWizard}
+            onDiscardPaydayDraft={handleDiscardPaydayDraft}
+            onGoBills={() => setScreen('bills')}
+          />
+        )}
 
-          {screen === 'spend' && (
-            <SpendLogScreen
-              settings={settings}
-              activeCycle={activeCycle}
-              spends={spends}
-              onAddSpend={(e) => void handleAddSpend(e)}
-              onLogNoSpend={(d) => void handleLogNoSpend(d)}
-              onDeleteSpend={(id) => void handleDeleteSpend(id)}
-              onOpenPaydayWizard={() => setScreen('payday')}
-            />
-          )}
+        {screen === 'food' && (
+          <FoodBudgetScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            spends={spends}
+            menuItems={foodMenuItems}
+            foodBills={foodBills}
+            onAllocateBudget={(m) => void handleAllocateFoodBudget(m)}
+            onAddMenuItem={(item) => void handleAddFoodMenuItem(item)}
+            onDeleteMenuItem={(id) => void handleDeleteFoodMenuItem(id)}
+            onGenerateBill={(input) => handleGenerateFoodBill(input)}
+            onDeleteBill={(bill) => void handleDeleteFoodBill(bill)}
+            onSplitBill={(prefill) => handleOpenGoogleSplit(prefill)}
+          />
+        )}
 
-          {screen === 'bills' && (
-            <BillsScreen
-              settings={settings}
-              bills={bills}
-              onAddBill={(b) => void handleAddBill(b)}
-              onMarkPaid={(b) => void handleMarkBillPaid(b)}
-              onDeleteBill={(id) => void handleDeleteBill(id)}
-            />
-          )}
+        {screen === 'spend' && (
+          <SpendLogScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            spends={spends}
+            onAddSpend={(e) => void handleAddSpend(e)}
+            onDeleteSpend={(id) => void handleDeleteSpend(id)}
+            onOpenPaydayWizard={openPaydayWizard}
+            onOpenPetrolScreen={() => setScreen('petrol')}
+            onSplitSpend={(prefill) => handleOpenGoogleSplit(prefill)}
+          />
+        )}
 
-          {screen === 'goals' && (
-            <GoalsScreen
-              settings={settings}
-              activeCycle={activeCycle}
-              goals={goals}
-              onAddGoal={(g) => void handleAddGoal(g)}
-              onAddProgress={(g, m) => void handleAddGoalProgress(g, m)}
-              onDeleteGoal={(id) => void handleDeleteGoal(id)}
-            />
-          )}
+        {screen === 'petrol' && (
+          <PetrolScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            petrolExpenses={petrolExpenses}
+            onAddPetrolExpense={(p) => void handleAddPetrolExpense(p)}
+            onDeletePetrolExpense={(p) => void handleDeletePetrolExpense(p)}
+            onSplitPetrol={(prefill) => handleOpenGoogleSplit(prefill)}
+          />
+        )}
 
-          {screen === 'insights' && (
-            <InsightsScreen
-              settings={settings}
-              cycles={cycles}
-              spends={spends}
-              goals={goals}
-              overrides={overrides}
-            />
-          )}
+        {screen === 'bills' && (
+          <BillsScreen
+            settings={settings}
+            bills={bills}
+            expenseSplits={expenseSplits}
+            paydayDraftStep={paydayDraft?.step ?? null}
+            onResumePayday={openPaydayWizard}
+            onAddBill={(b) => void handleAddBill(b)}
+            onMarkPaid={(b) => void handleMarkBillPaid(b)}
+            onDeleteBill={(id) => void handleDeleteBill(id)}
+            onSplitBill={(prefill) => handleOpenGoogleSplit(prefill)}
+            onGoSplit={() => setScreen('split')}
+          />
+        )}
 
-          {screen === 'settings' && (
-            <SettingsScreen
-              settings={settings}
-              theme={theme}
-              syncStatus={syncStatus}
-              onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              onSaveSettings={(u) => void handleSaveSettings(u)}
-              onSetTodayOverride={(l, r) => void handleSetTodayOverride(l, r)}
-              onSyncNow={() => void runSync(true)}
-            />
-          )}
+        {screen === 'split' && (
+          <GoogleSplitScreen
+            settings={settings}
+            splits={expenseSplits}
+            prefill={splitPrefill}
+            onClearPrefill={() => setSplitPrefill(null)}
+            onCreateSplit={(s) => void handleCreateSplit(s)}
+            onSettleParticipant={(sp, pid, amt, bkt) =>
+              void handleSettleSplitParticipant(sp, pid, amt, bkt)
+            }
+            onDeleteSplit={(id) => void handleDeleteSplit(id)}
+          />
+        )}
 
-          {screen === 'payday' && (
-            <PaydayWizard
-              settings={settings}
-              bills={bills}
-              onComplete={(c, d) => void handlePaydayComplete(c, d)}
-              onSkip={(c) => void handlePaydaySkip(c)}
-              onCancel={() => setScreen('home')}
-              onGoBills={() => setScreen('bills')}
-            />
-          )}
-        </main>
+        {screen === 'goals' && (
+          <GoalsScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            goals={goals}
+            onAddGoal={(g) => void handleAddGoal(g)}
+            onAddProgress={(g, m) => void handleAddGoalProgress(g, m)}
+            onDeleteGoal={(id) => void handleDeleteGoal(id)}
+          />
+        )}
+
+        {screen === 'coach' && (
+          <CoachScreen
+            settings={settings}
+            cycles={cycles}
+            spends={spends}
+            goals={goals}
+            overrides={overrides}
+          />
+        )}
+
+        {screen === 'report' && (
+          <MonthlyReportScreen settings={settings} cycles={cycles} spends={spends} />
+        )}
+
+        {screen === 'settings' && (
+          <SettingsScreen
+            settings={settings}
+            theme={theme}
+            syncStatus={syncStatus}
+            onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            onSaveSettings={(u) => void handleSaveSettings(u)}
+            onSetTodayOverride={(l, r) => void handleSetTodayOverride(l, r)}
+            onSyncNow={() => void runSync()}
+          />
+        )}
+
+        {screen === 'payday' && (
+          <PaydayWizard
+            settings={settings}
+            bills={bills}
+            draft={paydayDraft ?? createInitialPaydayDraft()}
+            onChangeDraft={handlePaydayDraftChange}
+            onComplete={(c, d) => void handlePaydayComplete(c, d)}
+            onSkip={(c) => void handlePaydaySkip(c)}
+            onCancel={handleDiscardPaydayDraft}
+            onGoBills={() => setScreen('bills')}
+          />
+        )}
+        </Suspense>
+      </main>
       </div>
 
-      <nav className="bottom-nav" aria-label="Primary sections">
+      <nav className="bottom-nav" aria-label="Main navigation">
         {PRIMARY_NAV.map((item) => (
           <button
             key={item.id}
@@ -562,18 +1307,71 @@ export function App() {
             aria-current={screen === item.id ? 'page' : undefined}
             onClick={() => setScreen(item.id)}
           >
-            <Icon name={item.icon} size={20} />
+            {SCREEN_ICONS[item.id]}
             <span>{item.short}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className={`nav-item ${moreOpen || isMoreActive ? 'active' : ''}`}
+          aria-expanded={moreOpen}
+          aria-controls="mobile-more-sheet"
+          onClick={() => setMoreOpen((prev) => !prev)}
+        >
+          <MoreIcon size={18} />
+          <span>More</span>
+        </button>
       </nav>
 
-      {toast && (
-        <div className="toast" role="status" aria-live="polite">
-          <Icon name="check" size={16} />
-          <span>{toast}</span>
+      {moreOpen && (
+        <div
+          className="sheet-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMoreOpen(false);
+          }}
+        >
+          <div
+            id="mobile-more-sheet"
+            className="sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="More tools and settings"
+          >
+            <div className="row">
+              <strong>All Tools</strong>
+              <button type="button" className="btn btn-sm" onClick={() => setMoreOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="sheet-grid">
+              {MORE_SHEET_NAV.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sheet-item ${screen === item.id ? 'active' : ''}`}
+                  aria-current={screen === item.id ? 'page' : undefined}
+                  onClick={() => setScreen(item.id)}
+                >
+                  {SCREEN_ICONS[item.id]}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
+
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title ?? ''}
+        message={confirmState?.message ?? ''}
+        confirmLabel={confirmState?.confirmLabel ?? 'Confirm'}
+        destructive
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

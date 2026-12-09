@@ -1,18 +1,27 @@
 import { useState } from 'react';
-import { Card, ConfirmDialog, EmptyState, FormField, Icon, PageHeader } from '../components/ui';
 import {
-  daysBetweenIso,
   formatDate,
   formatMoney,
   getDueBillAlerts,
+  getPendingSplitItems,
   parseMajorToMinor,
   todayIso,
 } from '../domain/finance';
-import type { Bill, BillCategory, BillRepeat, UserSettings } from '../types/models';
+import type {
+  Bill,
+  BillCategory,
+  BillRepeat,
+  ExpenseSplit,
+  SplitSourceType,
+  UserSettings,
+} from '../types/models';
 
 interface Props {
   settings: UserSettings;
   bills: Bill[];
+  expenseSplits: ExpenseSplit[];
+  paydayDraftStep: number | null;
+  onResumePayday: () => void;
   onAddBill: (bill: {
     name: string;
     category: BillCategory;
@@ -22,279 +31,252 @@ interface Props {
   }) => void;
   onMarkPaid: (bill: Bill) => void;
   onDeleteBill: (id: string) => void;
+  onSplitBill: (prefill: {
+    title: string;
+    totalAmountMinor: number;
+    sourceType: SplitSourceType;
+    sourceId: string;
+  }) => void;
+  onGoSplit: () => void;
 }
-
-type BillFilter = 'all' | 'unpaid' | 'paid';
 
 export function BillsScreen({
   settings,
   bills,
+  expenseSplits,
+  paydayDraftStep,
+  onResumePayday,
   onAddBill,
   onMarkPaid,
   onDeleteBill,
+  onSplitBill,
+  onGoSplit,
 }: Props) {
-  const today = todayIso();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<BillCategory>('Rent');
   const [amountText, setAmountText] = useState('');
-  const [dueDate, setDueDate] = useState(today);
+  const [dueDate, setDueDate] = useState(todayIso());
   const [repeat, setRepeat] = useState<BillRepeat>('Monthly');
-  const [nameError, setNameError] = useState('');
-  const [amountError, setAmountError] = useState('');
-  const [filter, setFilter] = useState<BillFilter>('all');
-  const [pendingDelete, setPendingDelete] = useState<Bill | null>(null);
+  const [error, setError] = useState('');
 
-  const { dueToday, dueSoon } = getDueBillAlerts(bills, today);
+  const { dueToday, dueSoon } = getDueBillAlerts(bills);
+  const pendingSplits = getPendingSplitItems(expenseSplits);
+  const pendingSplitsTotalMinor = pendingSplits.reduce((sum, item) => sum + item.remainingMinor, 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    let valid = true;
-    if (!name.trim()) {
-      setNameError('Enter a bill name.');
-      valid = false;
-    } else {
-      setNameError('');
-    }
     const amountMinor = parseMajorToMinor(amountText);
-    if (amountMinor <= 0) {
-      setAmountError('Enter an amount greater than 0.');
-      valid = false;
-    } else {
-      setAmountError('');
+    if (!name.trim() || amountMinor <= 0) {
+      setError('Enter a bill name and amount greater than 0.');
+      return;
     }
-    if (!valid) return;
-
+    setError('');
     onAddBill({ name: name.trim(), category, amountMinor, dueDate, repeat });
     setName('');
     setAmountText('');
   };
 
   const sorted = [...bills].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const filtered = sorted.filter((b) => {
-    if (filter === 'unpaid') return !b.isPaid;
-    if (filter === 'paid') return b.isPaid;
-    return true;
-  });
-
-  const unpaidTotalMinor = bills
-    .filter((b) => !b.isPaid)
-    .reduce((sum, b) => sum + b.amountMinor, 0);
-
-  const getBillStatusBadge = (b: Bill) => {
-    if (b.isPaid) return { label: 'Paid', cls: 'badge-good' };
-    const diff = daysBetweenIso(today, b.dueDate);
-    if (diff < 0) return { label: 'Overdue', cls: 'badge-bad' };
-    if (diff === 0) return { label: 'Due today', cls: 'badge-warn' };
-    if (diff <= 3) return { label: `Due in ${diff}d`, cls: 'badge-warn' };
-    return null;
-  };
 
   return (
     <>
-      <PageHeader
-        title="Bills & Pending Splits"
-        subtitle="Track recurring bills or one-time Google Pay splits. Marking paid logs the spend automatically."
-      />
+      {paydayDraftStep !== null && (
+        <div className="banner banner-info banner-row" role="region" aria-label="Payday Plan progress">
+          <span>
+            Payday Plan in progress (Step {paydayDraftStep} of 5). Add or edit bills, then continue.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary btn-nowrap"
+            onClick={onResumePayday}
+          >
+            Resume Payday Plan
+          </button>
+        </div>
+      )}
 
-      <div className="page-grid-2">
-        {(dueToday.length > 0 || dueSoon.length > 0) && (
-          <div className="banner badge-warn page-span-all" role="status">
-            <span>
-              {dueToday.length > 0
-                ? `Due today: ${dueToday.map((b) => b.name).join(', ')}`
-                : `Due within 3 days: ${dueSoon.map((b) => b.name).join(', ')}`}
-            </span>
+      {(dueToday.length > 0 || dueSoon.length > 0) && (
+        <div className="banner banner-warn" role="status">
+          {dueToday.length > 0
+            ? `Due today: ${dueToday.map((b) => b.name).join(', ')}`
+            : `Due in 3 days: ${dueSoon.map((b) => b.name).join(', ')}`}
+        </div>
+      )}
+
+      {pendingSplits.length > 0 && (
+        <section className="card" aria-label="Pending Google Split Reminders">
+          <div className="row">
+            <div>
+              <strong>Pending Google Split Reminders</strong>
+              <div className="muted">
+                {pendingSplits.length} unpaid split{pendingSplits.length === 1 ? '' : 's'} totaling{' '}
+                {formatMoney(pendingSplitsTotalMinor, settings.currencySymbol)}
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm btn-primary btn-nowrap" onClick={onGoSplit}>
+              Settle Splits
+            </button>
+          </div>
+          <div className="stack-tight">
+            {pendingSplits.map((item) => (
+              <div
+                key={`${item.split.id}:${item.participant.id}`}
+                className="list-item list-item-stackable"
+              >
+                <div className="list-item-main">
+                  <div>
+                    <strong>{item.participant.name}</strong>{' '}
+                    <span className="muted">· {item.split.title}</span>
+                    {item.isLastMonth && (
+                      <span className="badge badge-warn" style={{ marginLeft: 8 }}>
+                        Last Month
+                      </span>
+                    )}
+                  </div>
+                  <div className="muted">
+                    {formatDate(item.split.splitDate, settings.dateFormat)}
+                    {item.split.note ? ` · ${item.split.note}` : ''}
+                  </div>
+                </div>
+                <div className="list-item-actions">
+                  <strong>{formatMoney(item.remainingMinor, settings.currencySymbol)}</strong>
+                  <button type="button" className="btn btn-sm btn-nowrap" onClick={onGoSplit}>
+                    Settle
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <form className="card" onSubmit={handleSubmit}>
+        <strong>Add Bill</strong>
+        <label className="field">
+          <span className="field-label">Bill name *</span>
+          <input
+            className="input"
+            placeholder="e.g. Home Rent"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <div className="row">
+          <label className="field-inline">
+            <span className="field-label">Category</span>
+            <select
+              className="input"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as BillCategory)}
+            >
+              <option value="Rent">Rent</option>
+              <option value="EMI">EMI</option>
+              <option value="Recharge">Recharge</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+          <label className="field-inline">
+            <span className="field-label">Repeat</span>
+            <select
+              className="input"
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value as BillRepeat)}
+            >
+              <option value="Monthly">Monthly</option>
+              <option value="Weekly">Weekly</option>
+              <option value="None">One-time</option>
+            </select>
+          </label>
+        </div>
+        <div className="row">
+          <label className="field-inline">
+            <span className="field-label">Amount ({settings.currencySymbol}) *</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              placeholder={`e.g. 12000`}
+              value={amountText}
+              onChange={(e) => setAmountText(e.target.value)}
+            />
+          </label>
+          <label className="field-inline">
+            <span className="field-label">Due date</span>
+            <input
+              className="input"
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+          </label>
+        </div>
+        {error && (
+          <div className="banner banner-bad" role="alert">
+            {error}
           </div>
         )}
+        <button type="submit" className="btn btn-primary">
+          Add Bill
+        </button>
+      </form>
 
-        <Card title="Add Bill" subtitle="Set up a one-time or recurring payment.">
-          <form className="stack" onSubmit={handleSubmit} noValidate>
-            <FormField label="Bill name" required htmlFor="bill-name" error={nameError}>
-              <input
-                id="bill-name"
-                className={`input ${nameError ? 'input-error' : ''}`}
-                placeholder="e.g. Home Rent"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (nameError) setNameError('');
-                }}
-              />
-            </FormField>
-
-            <div className="form-grid-2">
-              <FormField label="Category" htmlFor="bill-category">
-                <select
-                  id="bill-category"
-                  className="input"
-                  value={category}
-                  onChange={(e) => {
-                    const next = e.target.value as BillCategory;
-                    setCategory(next);
-                    if (next === 'Split') {
-                      setRepeat('None');
-                    }
-                  }}
-                >
-                  <option value="Rent">Rent</option>
-                  <option value="EMI">EMI</option>
-                  <option value="Recharge">Recharge</option>
-                  <option value="Split">Split / IOU (Google Pay)</option>
-                  <option value="Other">Other</option>
-                </select>
-              </FormField>
-
-              <FormField label="Repeat" htmlFor="bill-repeat">
-                <select
-                  id="bill-repeat"
-                  className="input"
-                  value={repeat}
-                  onChange={(e) => setRepeat(e.target.value as BillRepeat)}
-                >
-                  <option value="Monthly">Monthly</option>
-                  <option value="Weekly">Weekly</option>
-                  <option value="None">One-time</option>
-                </select>
-              </FormField>
-            </div>
-
-            <div className="form-grid-2">
-              <FormField
-                label={`Amount (${settings.currencySymbol})`}
-                required
-                htmlFor="bill-amount"
-                error={amountError}
-              >
-                <input
-                  id="bill-amount"
-                  className={`input ${amountError ? 'input-error' : ''}`}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={amountText}
-                  onChange={(e) => {
-                    setAmountText(e.target.value);
-                    if (amountError) setAmountError('');
-                  }}
-                />
-              </FormField>
-
-              <FormField label="Due date" htmlFor="bill-due-date">
-                <input
-                  id="bill-due-date"
-                  className="input"
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                />
-              </FormField>
-            </div>
-
-            <button type="submit" className="btn btn-primary btn-full">
-              Add Bill
-            </button>
-          </form>
-        </Card>
-
-        <Card
-          title="Your Bills"
-          subtitle={`Unpaid total: ${formatMoney(unpaidTotalMinor, settings.currencySymbol)}`}
-          action={
-            <div className="segmented" role="tablist" aria-label="Filter bills">
-              {(['all', 'unpaid', 'paid'] as BillFilter[]).map((f) => (
+      <section className="card">
+        <strong>Your Bills (paid from Needs first)</strong>
+        {sorted.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            No bills added yet.
+          </p>
+        ) : (
+          sorted.map((b) => (
+            <div key={b.id} className="list-item list-item-stackable">
+              <div className="list-item-main">
+                <div>
+                  <strong>{b.name}</strong> <span className="muted">({b.category})</span>
+                </div>
+                <div className="muted">
+                  Due {formatDate(b.dueDate, settings.dateFormat)} · {b.repeat}
+                </div>
+              </div>
+              <div className="list-item-actions">
+                <strong>{formatMoney(b.amountMinor, settings.currencySymbol)}</strong>
                 <button
-                  key={f}
                   type="button"
-                  role="tab"
-                  aria-selected={filter === f}
-                  className={`segmented-btn ${filter === f ? 'active' : ''}`}
-                  onClick={() => setFilter(f)}
+                  className="btn btn-sm btn-nowrap"
+                  onClick={() =>
+                    onSplitBill({
+                      title: b.name,
+                      totalAmountMinor: b.amountMinor,
+                      sourceType: 'Bill',
+                      sourceId: b.id,
+                    })
+                  }
                 >
-                  {f === 'all' ? 'All' : f === 'unpaid' ? 'Unpaid' : 'Paid'}
+                  Google Split
                 </button>
-              ))}
-            </div>
-          }
-        >
-          {filtered.length === 0 ? (
-            <EmptyState
-              title={bills.length === 0 ? 'No bills added yet' : `No ${filter} bills`}
-              description={
-                bills.length === 0
-                  ? 'Add your rent, EMIs, or recharges on the left to get due-date reminders.'
-                  : 'Try switching the filter above to see other bills.'
-              }
-              action={
-                bills.length > 0 && filter !== 'all' ? (
-                  <button type="button" className="btn btn-sm" onClick={() => setFilter('all')}>
-                    Show All Bills
+                {b.isPaid ? (
+                  <span className="badge badge-good">Paid</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary btn-nowrap"
+                    onClick={() => onMarkPaid(b)}
+                  >
+                    Mark Paid
                   </button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <div className="list">
-              {filtered.map((b) => {
-                const status = getBillStatusBadge(b);
-                return (
-                  <div key={b.id} className="list-item list-item-stackable">
-                    <div className="list-item-main">
-                      <div className="row-wrap" style={{ justifyContent: 'flex-start' }}>
-                        <strong>{b.name}</strong>
-                        <span className="badge badge-neutral">{b.category}</span>
-                        {status && <span className={`badge ${status.cls}`}>{status.label}</span>}
-                      </div>
-                      <span className="muted">
-                        Due {formatDate(b.dueDate, settings.dateFormat)} ·{' '}
-                        {b.repeat === 'None' ? 'One-time' : b.repeat}
-                      </span>
-                    </div>
-                    <div className="list-item-actions">
-                      <strong className="tabular-nums">
-                        {formatMoney(b.amountMinor, settings.currencySymbol)}
-                      </strong>
-                      {!b.isPaid && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary btn-nowrap"
-                          onClick={() => onMarkPaid(b)}
-                        >
-                          Mark Paid
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger btn-icon"
-                        onClick={() => setPendingDelete(b)}
-                        aria-label={`Delete ${b.name}`}
-                      >
-                        <Icon name="trash" size={16} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger-outline btn-nowrap"
+                  onClick={() => onDeleteBill(b.id)}
+                >
+                  Delete
+                </button>
+              </div>
             </div>
-          )}
-        </Card>
-      </div>
-
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        title="Delete bill?"
-        message={
-          pendingDelete
-            ? `This will permanently remove "${pendingDelete.name}" (${formatMoney(pendingDelete.amountMinor, settings.currencySymbol)}) from your bills list.`
-            : ''
-        }
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (pendingDelete) onDeleteBill(pendingDelete.id);
-          setPendingDelete(null);
-        }}
-      />
+          ))
+        )}
+      </section>
     </>
   );
 }

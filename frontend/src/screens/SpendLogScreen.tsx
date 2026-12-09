@@ -1,29 +1,21 @@
 import { useState } from 'react';
-import { Card, ConfirmDialog, EmptyState, FormField, Icon, PageHeader } from '../components/ui';
-import {
-  addDaysIso,
-  formatDate,
-  formatMoney,
-  parseMajorToMinor,
-  todayIso,
-} from '../domain/finance';
+import { formatDate, formatMoney, parseMajorToMinor, todayIso } from '../domain/finance';
 import type {
-  DateFormatOption,
   PaydayCycle,
   SpendBucket,
   SpendEntry,
+  SplitSourceType,
   UserSettings,
 } from '../types/models';
 
 const QUICK_CATEGORIES: { label: string; bucket: SpendBucket }[] = [
   { label: 'Food', bucket: 'Wants' },
   { label: 'Groceries', bucket: 'Needs' },
+  { label: 'Petrol', bucket: 'Needs' },
   { label: 'Transport', bucket: 'Needs' },
   { label: 'Shopping', bucket: 'Wants' },
   { label: 'Health', bucket: 'Needs' },
   { label: 'Fun', bucket: 'Wants' },
-  { label: 'Split', bucket: 'Wants' },
-  { label: 'Other', bucket: 'Wants' },
 ];
 
 interface Props {
@@ -35,25 +27,18 @@ interface Props {
     bucket: SpendBucket;
     category: string;
     note: string | null;
-    spendDate: string;
+    petrolLiters?: number | null;
+    petrolOdometerKm?: number | null;
   }) => void;
-  onLogNoSpend: (spendDate: string) => void;
   onDeleteSpend: (id: string) => void;
   onOpenPaydayWizard: () => void;
-}
-
-function formatDayHeading(
-  isoDate: string,
-  today: string,
-  yesterday: string,
-  dateFormat: DateFormatOption,
-): { label: string; formatted: string } {
-  const formatted = formatDate(isoDate, dateFormat);
-  if (isoDate === today) return { label: 'Today', formatted };
-  if (isoDate === yesterday) return { label: 'Yesterday', formatted };
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const weekday = new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short' });
-  return { label: weekday, formatted };
+  onOpenPetrolScreen: () => void;
+  onSplitSpend: (prefill: {
+    title: string;
+    totalAmountMinor: number;
+    sourceType: SplitSourceType;
+    sourceId: string;
+  }) => void;
 }
 
 export function SpendLogScreen({
@@ -61,297 +46,298 @@ export function SpendLogScreen({
   activeCycle,
   spends,
   onAddSpend,
-  onLogNoSpend,
   onDeleteSpend,
   onOpenPaydayWizard,
+  onOpenPetrolScreen,
+  onSplitSpend,
 }: Props) {
-  const today = todayIso();
-  const yesterday = addDaysIso(today, -1);
-
   const [selectedCat, setSelectedCat] = useState(QUICK_CATEGORIES[0]);
-  const [spendDate, setSpendDate] = useState(today);
   const [amountText, setAmountText] = useState('');
   const [note, setNote] = useState('');
-  const [amountError, setAmountError] = useState('');
-  const [dateError, setDateError] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<SpendEntry | null>(null);
+  const [petrolLitersText, setPetrolLitersText] = useState('');
+  const [petrolOdoText, setPetrolOdoText] = useState('');
+  const [error, setError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [bucketFilter, setBucketFilter] = useState<'All' | SpendBucket>('All');
+  const [visibleCount, setVisibleCount] = useState(20);
 
   const isPaydayBlocked =
     activeCycle !== null && !activeCycle.wizardCompleted && !activeCycle.wizardSkipped;
 
-  const selectDate = (nextDate: string) => {
-    if (!nextDate) return;
-    if (nextDate > today) {
-      setDateError('Please select today or a past date.');
-      return;
-    }
-    setSpendDate(nextDate);
-    setDateError('');
-  };
+  const isPetrol = selectedCat.label === 'Petrol';
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!spendDate || spendDate > today) {
-      setDateError('Please select today or a past date.');
-      return;
-    }
     const amountMinor = parseMajorToMinor(amountText);
     if (amountMinor <= 0) {
-      setAmountError('Enter an amount greater than 0.');
+      setError('Enter an amount greater than 0.');
       return;
     }
-    setAmountError('');
-    setDateError('');
+
+    const liters = petrolLitersText.trim() ? parseFloat(petrolLitersText) : null;
+    if (isPetrol && liters !== null && (Number.isNaN(liters) || liters <= 0)) {
+      setError('Fuel liters must be greater than 0.');
+      return;
+    }
+
+    const odometerKm = petrolOdoText.trim() ? parseFloat(petrolOdoText) : null;
+    if (isPetrol && odometerKm !== null && (Number.isNaN(odometerKm) || odometerKm < 0)) {
+      setError('Odometer reading must be 0 or higher.');
+      return;
+    }
+
+    setError('');
     onAddSpend({
       amountMinor,
       bucket: selectedCat.bucket,
       category: selectedCat.label,
       note: note.trim() || null,
-      spendDate,
+      petrolLiters: isPetrol && liters !== null ? Math.round(liters * 100) / 100 : null,
+      petrolOdometerKm: isPetrol && odometerKm !== null ? Math.round(odometerKm * 10) / 10 : null,
     });
     setAmountText('');
     setNote('');
+    setPetrolLitersText('');
+    setPetrolOdoText('');
   };
 
-  const handleNoSpend = () => {
-    if (!spendDate || spendDate > today) {
-      setDateError('Please select today or a past date.');
-      return;
-    }
-    setAmountError('');
-    setDateError('');
-    onLogNoSpend(spendDate);
-  };
-
-  const daySpends = spends
-    .filter((s) => s.spendDate === spendDate)
-    .sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
-
-  const dayTotalMinor = daySpends.reduce(
-    (sum, s) => sum + (s.isNoSpend ? 0 : s.amountMinor),
-    0,
-  );
-  const onlyNoSpend = daySpends.length > 0 && daySpends.every((s) => s.isNoSpend);
-  const { label: dayLabel, formatted: dayFormatted } = formatDayHeading(
-    spendDate,
-    today,
-    yesterday,
-    settings.dateFormat,
-  );
+  const sortedSpends = [...spends].sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredSpends = sortedSpends.filter((s) => {
+    if (bucketFilter !== 'All' && s.bucket !== bucketFilter) return false;
+    if (!normalizedQuery) return true;
+    return (
+      s.category.toLowerCase().includes(normalizedQuery) ||
+      (s.note ?? '').toLowerCase().includes(normalizedQuery) ||
+      s.spendDate.includes(normalizedQuery)
+    );
+  });
+  const recentSpends = filteredSpends.slice(0, visibleCount);
+  const hasMoreSpends = filteredSpends.length > visibleCount;
 
   return (
     <>
-      <PageHeader
-        title="Log Spend"
-        subtitle="Record daily expenses or mark a no-spend day."
-      />
-
-      <div className="page-grid-2">
-        {isPaydayBlocked ? (
-          <Card title="Finish your 5-minute Payday Plan first">
-            <p className="muted" style={{ margin: 0 }}>
-              Spend logging is paused on payday until you confirm or skip your plan.
-            </p>
-            <button type="button" className="btn btn-primary" onClick={onOpenPaydayWizard}>
-              Open Payday Plan
-            </button>
-          </Card>
-        ) : (
-          <Card title="New Entry" subtitle="Choose a category and enter the amount.">
-            <form className="stack" onSubmit={handleSave} noValidate>
-              <div className="form-field">
-                <span className="form-label">Category</span>
-                <div className="chip-grid" role="group" aria-label="Category">
-                  {QUICK_CATEGORIES.map((c) => (
-                    <button
-                      type="button"
-                      key={c.label}
-                      className={`chip ${selectedCat.label === c.label ? 'selected' : ''}`}
-                      onClick={() => setSelectedCat(c)}
-                    >
-                      <span>{c.label}</span>
-                      <span className="chip-sub">{c.bucket}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <FormField label="Date" htmlFor="spend-date-input" error={dateError}>
-                <div className="spend-date-row" role="group" aria-label="Quick date">
-                  <button
-                    type="button"
-                    className={`chip chip-sm ${spendDate === today ? 'selected' : ''}`}
-                    onClick={() => selectDate(today)}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    className={`chip chip-sm ${spendDate === yesterday ? 'selected' : ''}`}
-                    onClick={() => selectDate(yesterday)}
-                  >
-                    Yesterday
-                  </button>
-                  <input
-                    id="spend-date-input"
-                    className="input spend-date-input"
-                    type="date"
-                    max={today}
-                    value={spendDate}
-                    onChange={(e) => selectDate(e.target.value)}
-                  />
-                </div>
-              </FormField>
-
-              <FormField
-                label={`Amount (${settings.currencySymbol})`}
-                required
-                htmlFor="spend-amount"
-                error={amountError}
+      {isPaydayBlocked ? (
+        <section className="card">
+          <strong>Finish your 5-minute Payday Plan first</strong>
+          <p className="muted" style={{ margin: 0 }}>
+            Spend logging is paused on payday until you confirm or skip your plan.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={onOpenPaydayWizard}>
+            Open Payday Plan
+          </button>
+        </section>
+      ) : (
+        <form className="card" onSubmit={handleSave}>
+          <div className="row">
+            <strong>Quick Spend Log</strong>
+            {isPetrol && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onOpenPetrolScreen}
               >
+                Full Petrol Tracker
+              </button>
+            )}
+          </div>
+          <div className="chip-grid" role="group" aria-label="Category">
+            {QUICK_CATEGORIES.map((c) => (
+              <button
+                type="button"
+                key={c.label}
+                className={`chip ${selectedCat.label === c.label ? 'selected' : ''}`}
+                onClick={() => setSelectedCat(c)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="field">
+            <span className="field-label">Amount ({settings.currencySymbol}) *</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              placeholder={`Amount (${settings.currencySymbol})`}
+              value={amountText}
+              onChange={(e) => setAmountText(e.target.value)}
+            />
+          </label>
+
+          {isPetrol && (
+            <div className="row">
+              <label className="field" style={{ flex: 1 }}>
+                <span className="muted">Liters (optional)</span>
                 <input
-                  id="spend-amount"
-                  className={`input ${amountError ? 'input-error' : ''}`}
+                  className="input"
                   type="number"
                   inputMode="decimal"
                   step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={amountText}
-                  onChange={(e) => {
-                    setAmountText(e.target.value);
-                    if (amountError) setAmountError('');
-                  }}
+                  placeholder="e.g. 5.0"
+                  value={petrolLitersText}
+                  onChange={(e) => setPetrolLitersText(e.target.value)}
                 />
-              </FormField>
-
-              <FormField label="Note (optional)" htmlFor="spend-note">
+              </label>
+              <label className="field" style={{ flex: 1 }}>
+                <span className="muted">Odometer km (optional)</span>
                 <input
-                  id="spend-note"
                   className="input"
-                  type="text"
-                  placeholder="e.g. Lunch with team"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  placeholder="e.g. 24510"
+                  value={petrolOdoText}
+                  onChange={(e) => setPetrolOdoText(e.target.value)}
                 />
-              </FormField>
-
-              <div className="stack-sm">
-                <button type="submit" className="btn btn-primary btn-full">
-                  Save {selectedCat.label} Spend
-                  {spendDate !== today ? ` (${dayFormatted})` : ''}
-                </button>
-                <button type="button" className="btn btn-full" onClick={handleNoSpend}>
-                  Mark No Spend Day
-                  {spendDate !== today ? ` (${dayFormatted})` : ''}
-                </button>
-              </div>
-            </form>
-          </Card>
-        )}
-
-        <Card
-          title="Daily Spend History"
-          action={
-            <strong className="tabular-nums" style={{ fontSize: 17 }}>
-              {onlyNoSpend ? 'No spend' : formatMoney(dayTotalMinor, settings.currencySymbol)}
-            </strong>
-          }
-        >
-          <div className="day-nav-row" role="group" aria-label="Select day to view">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => selectDate(addDaysIso(spendDate, -1))}
-              aria-label="Previous day"
-            >
-              &lsaquo; Prev
-            </button>
-            <input
-              className="input spend-date-input"
-              type="date"
-              max={today}
-              value={spendDate}
-              onChange={(e) => selectDate(e.target.value)}
-              aria-label="Selected day"
-            />
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => selectDate(addDaysIso(spendDate, 1))}
-              disabled={spendDate >= today}
-              aria-label="Next day"
-            >
-              Next &rsaquo;
-            </button>
-          </div>
-
-          <div className="day-group-header">
-            <div className="day-group-title">
-              <strong>{dayLabel}</strong>
-              <span className="muted">{dayFormatted}</span>
-            </div>
-            <span className="muted">
-              {daySpends.length} {daySpends.length === 1 ? 'entry' : 'entries'}
-            </span>
-          </div>
-
-          {daySpends.length === 0 ? (
-            <EmptyState
-              title="No spends logged"
-              description={`Nothing recorded for ${
-                dayLabel === 'Today' || dayLabel === 'Yesterday'
-                  ? dayLabel.toLowerCase()
-                  : dayFormatted
-              }.`}
-            />
-          ) : (
-            <div className="list">
-              {daySpends.map((s) => (
-                <div key={s.id} className="list-item">
-                  <div className="list-item-main">
-                    <div className="row-wrap" style={{ justifyContent: 'flex-start' }}>
-                      <strong>{s.isNoSpend ? 'No Spend Day' : s.category}</strong>
-                      <span className="badge badge-neutral">{s.bucket}</span>
-                    </div>
-                    {s.note && <span className="muted">{s.note}</span>}
-                  </div>
-                  <div className="btn-group">
-                    <strong className="tabular-nums">
-                      {s.isNoSpend
-                        ? formatMoney(0, settings.currencySymbol)
-                        : formatMoney(s.amountMinor, settings.currencySymbol)}
-                    </strong>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger btn-icon"
-                      onClick={() => setPendingDelete(s)}
-                      aria-label={`Delete ${s.isNoSpend ? 'No Spend Day' : s.category} entry`}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              </label>
             </div>
           )}
-        </Card>
-      </div>
 
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        title="Delete spend entry?"
-        message={
-          pendingDelete
-            ? `This will remove the ${pendingDelete.isNoSpend ? 'No Spend Day' : pendingDelete.category} entry (${formatMoney(pendingDelete.amountMinor, settings.currencySymbol)}) from your history.`
-            : ''
-        }
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (pendingDelete) onDeleteSpend(pendingDelete.id);
-          setPendingDelete(null);
-        }}
-      />
+          <label className="field">
+            <span className="muted">Note (optional)</span>
+            <input
+              className="input"
+              type="text"
+              placeholder="Note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+
+          {error && (
+            <div className="banner banner-bad" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button type="submit" className="btn btn-primary">
+            Save {selectedCat.label} Spend
+          </button>
+        </form>
+      )}
+
+      <section className="card">
+        <div className="row">
+          <strong>Recent Spends</strong>
+          <span className="muted">
+            {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'}
+            {todayIso() === recentSpends[0]?.spendDate ? ' · Today' : ''}
+          </span>
+        </div>
+
+        {spends.length > 0 && (
+          <div className="filter-bar">
+            <label className="field">
+              <span className="field-label">Search spends</span>
+              <input
+                className="input"
+                type="search"
+                placeholder="Search category, note, or YYYY-MM-DD"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setVisibleCount(20);
+                }}
+              />
+            </label>
+            <div className="pill-row" role="group" aria-label="Filter by budget bucket">
+              {(['All', 'Needs', 'Wants'] as const).map((bucket) => (
+                <button
+                  key={bucket}
+                  type="button"
+                  className={`pill ${bucketFilter === bucket ? 'selected' : ''}`}
+                  onClick={() => {
+                    setBucketFilter(bucket);
+                    setVisibleCount(20);
+                  }}
+                >
+                  {bucket}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {spends.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            No spends logged yet.
+          </p>
+        ) : recentSpends.length === 0 ? (
+          <div className="subcard">
+            <p className="muted" style={{ margin: 0 }}>
+              No spends match your current filter.
+            </p>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setSearchQuery('');
+                setBucketFilter('All');
+              }}
+            >
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <>
+            {recentSpends.map((s) => (
+              <div key={s.id} className="list-item list-item-stackable">
+                <div className="list-item-main">
+                  <div>
+                    <strong>{s.isNoSpend ? 'No Spend Day' : s.category}</strong>{' '}
+                    <span className="muted">({s.bucket})</span>
+                  </div>
+                  <div className="muted">
+                    {formatDate(s.spendDate, settings.dateFormat)}
+                    {s.note ? ` · ${s.note}` : ''}
+                  </div>
+                </div>
+                <div className="list-item-actions">
+                  <strong className="tabular-nums">
+                    {s.isNoSpend ? '0' : formatMoney(s.amountMinor, settings.currencySymbol)}
+                  </strong>
+                  {!s.isNoSpend && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-nowrap"
+                      onClick={() =>
+                        onSplitSpend({
+                          title: s.note ? `${s.category}: ${s.note}` : s.category,
+                          totalAmountMinor: s.amountMinor,
+                          sourceType: s.category === 'Petrol' ? 'Petrol' : 'Spend',
+                          sourceId: s.id,
+                        })
+                      }
+                    >
+                      Google Split
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger-outline btn-nowrap"
+                    onClick={() => onDeleteSpend(s.id)}
+                    aria-label="Delete spend"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+            {hasMoreSpends && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setVisibleCount((c) => c + 20)}
+              >
+                Show more ({filteredSpends.length - visibleCount} remaining)
+              </button>
+            )}
+          </>
+        )}
+      </section>
     </>
   );
 }
