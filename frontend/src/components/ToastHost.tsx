@@ -1,3 +1,5 @@
+import { CloseIcon } from './Icons';
+
 export interface ToastMessage {
   id: string;
   text: string;
@@ -23,12 +25,11 @@ export function ToastHost({ toasts, onDismiss }: Props) {
           <span>{toast.text}</span>
           <button
             type="button"
-            className="btn btn-sm"
-            style={{ minHeight: 32, padding: '4px 10px' }}
+            className="btn btn-icon"
             onClick={() => onDismiss(toast.id)}
             aria-label="Dismiss notification"
           >
-            OK
+            <CloseIcon size={18} />
           </button>
         </div>
       ))}

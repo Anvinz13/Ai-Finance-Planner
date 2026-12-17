@@ -48,97 +48,121 @@ export function SettingsScreen({
   };
 
   return (
-    <>
+    <div className="stack-lg">
       <section className="card">
-        <strong>Currency & Date</strong>
-        <label>
-          <span className="muted">Currency</span>
-          <select
-            className="input"
-            value={settings.currencyCode}
-            onChange={(e) => {
-              const found = CURRENCIES.find((c) => c.code === e.target.value) ?? CURRENCIES[0];
-              onSaveSettings({
-                ...settings,
-                currencyCode: found.code,
-                currencySymbol: found.symbol,
-                updatedAtUtc: new Date().toISOString(),
-              });
-            }}
-          >
-            {CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} ({c.symbol})
-              </option>
-            ))}
-          </select>
-        </label>
+        <h2 className="h3">Currency, Date &amp; Appearance</h2>
 
-        <label>
-          <span className="muted">Date Format</span>
-          <select
-            className="input"
-            value={settings.dateFormat}
-            onChange={(e) =>
-              onSaveSettings({
-                ...settings,
-                dateFormat: e.target.value as DateFormatOption,
-                updatedAtUtc: new Date().toISOString(),
-              })
-            }
-          >
-            <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-            <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-            <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-          </select>
-        </label>
+        <div className="form-row-2">
+          <div className="field">
+            <label htmlFor="settings-currency" className="field-label">
+              Currency
+            </label>
+            <select
+              id="settings-currency"
+              className="input"
+              value={settings.currencyCode}
+              onChange={(e) => {
+                const found = CURRENCIES.find((c) => c.code === e.target.value) ?? CURRENCIES[0];
+                onSaveSettings({
+                  ...settings,
+                  currencyCode: found.code,
+                  currencySymbol: found.symbol,
+                  updatedAtUtc: new Date().toISOString(),
+                });
+              }}
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} ({c.symbol})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="settings-date-format" className="field-label">
+              Date Format
+            </label>
+            <select
+              id="settings-date-format"
+              className="input"
+              value={settings.dateFormat}
+              onChange={(e) =>
+                onSaveSettings({
+                  ...settings,
+                  dateFormat: e.target.value as DateFormatOption,
+                  updatedAtUtc: new Date().toISOString(),
+                })
+              }
+            >
+              <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+              <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+              <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+            </select>
+          </div>
+        </div>
 
         <div className="row">
-          <span>Appearance</span>
-          <button type="button" className="btn btn-sm" onClick={onToggleTheme}>
+          <div>
+            <strong>Appearance</strong>
+            <div className="muted">Current theme: {theme === 'light' ? 'Light' : 'Dark'}</div>
+          </div>
+          <button type="button" className="btn" onClick={onToggleTheme}>
             Switch to {theme === 'light' ? 'Dark' : 'Light'} Mode
           </button>
         </div>
       </section>
 
       <section className="card">
-        <strong>Manual Daily Limits (Optional)</strong>
+        <h2 className="h3">Manual Daily Limits (Optional)</h2>
         <p className="muted" style={{ margin: 0 }}>
           Leave blank to use automatic daily budget from your monthly balance.
         </p>
-        <div className="row">
-          <label className="field-inline">
-            <span className="field-label">Weekday limit ({settings.currencySymbol})</span>
+        <div className="form-row-2">
+          <div className="field">
+            <label htmlFor="settings-weekday-limit" className="field-label">
+              Weekday limit ({settings.currencySymbol})
+            </label>
             <input
-              className="input"
+              id="settings-weekday-limit"
+              className="input tabular-nums"
               type="number"
               inputMode="decimal"
               placeholder="Auto"
               value={baseText}
               onChange={(e) => setBaseText(e.target.value)}
             />
-          </label>
-          <label className="field-inline">
-            <span className="field-label">Weekend limit ({settings.currencySymbol})</span>
+          </div>
+          <div className="field">
+            <label htmlFor="settings-weekend-limit" className="field-label">
+              Weekend limit ({settings.currencySymbol})
+            </label>
             <input
-              className="input"
+              id="settings-weekend-limit"
+              className="input tabular-nums"
               type="number"
               inputMode="decimal"
               placeholder="Auto"
               value={weekendText}
               onChange={(e) => setWeekendText(e.target.value)}
             />
-          </label>
+          </div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={saveLimits}>
-          Save Daily Limits
-        </button>
+        <div>
+          <button type="button" className="btn btn-primary btn-block-mobile" onClick={saveLimits}>
+            Save Daily Limits
+          </button>
+        </div>
 
-        <label className="field">
-          <span className="field-label">Override today&apos;s limit ({todayIso()})</span>
-          <div className="input-action-row">
+        <div className="field">
+          <label htmlFor="settings-today-override" className="field-label">
+            Override today&apos;s limit ({todayIso()})
+          </label>
+          <div className="row" style={{ alignItems: 'stretch' }}>
             <input
-              className="input"
+              id="settings-today-override"
+              className="input tabular-nums"
+              style={{ flex: '1 1 180px' }}
               type="number"
               inputMode="decimal"
               placeholder={`e.g. 800 (${settings.currencySymbol})`}
@@ -156,23 +180,27 @@ export function SettingsScreen({
                 }
               }}
             >
-              Set Today ({todayOverrideText ? formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol) : settings.currencySymbol})
+              Set Today (
+              {todayOverrideText
+                ? formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol)
+                : settings.currencySymbol}
+              )
             </button>
           </div>
-        </label>
+        </div>
       </section>
 
       <section className="card">
         <div className="row">
           <div>
-            <strong>Sync</strong>
+            <h2 className="h3">Sync</h2>
             <div className="muted">{syncStatus}</div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onSyncNow}>
+          <button type="button" className="btn" onClick={onSyncNow}>
             Sync Now
           </button>
         </div>
       </section>
-    </>
+    </div>
   );
 }

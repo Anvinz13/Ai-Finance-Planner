@@ -1,13 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppLogo } from './components/AppLogo';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import {
   BillsIcon,
+  CloseIcon,
   CoachIcon,
   FoodIcon,
   GoalsIcon,
   HomeIcon,
-  MoreIcon,
+  MenuIcon,
   PetrolIcon,
   ReportIcon,
   SettingsIcon,
@@ -150,15 +151,32 @@ const PRIMARY_NAV: { id: Screen; label: string; short: string }[] = [
   { id: 'goals', label: 'Goals', short: 'Goals' },
 ];
 
-const DESKTOP_PRIMARY_NAV: { id: Screen; label: string }[] = [
-  { id: 'home', label: 'Home' },
-  { id: 'food', label: 'Food Budget' },
-  { id: 'spend', label: 'Log Spend' },
-  { id: 'petrol', label: 'Petrol Expense' },
-  { id: 'bills', label: 'Bills' },
-  { id: 'split', label: 'Google Split' },
-  { id: 'goals', label: 'Goals' },
-  { id: 'coach', label: 'Coach' },
+const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = [
+  {
+    label: 'Daily Flow',
+    items: [
+      { id: 'home', label: 'Home' },
+      { id: 'spend', label: 'Log Spend' },
+      { id: 'bills', label: 'Bills' },
+      { id: 'goals', label: 'Goals' },
+    ],
+  },
+  {
+    label: 'Trackers & Tools',
+    items: [
+      { id: 'food', label: 'Food Budget' },
+      { id: 'petrol', label: 'Petrol Expense' },
+      { id: 'split', label: 'Google Split' },
+      { id: 'coach', label: 'Money Coach' },
+    ],
+  },
+  {
+    label: 'Insights & App',
+    items: [
+      { id: 'report', label: 'Monthly Report' },
+      { id: 'settings', label: 'Settings' },
+    ],
+  },
 ];
 
 const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
@@ -167,11 +185,6 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'split', label: 'Google Split' },
   { id: 'coach', label: 'Money Coach' },
   { id: 'report', label: 'Monthly Report' },
-  { id: 'settings', label: 'Settings' },
-];
-
-const SECONDARY_NAV: { id: Screen; label: string }[] = [
-  { id: 'report', label: 'Report' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -192,7 +205,9 @@ const SCREEN_TITLES: Record<Screen, string> = {
 export function App() {
   const [screen, setScreenState] = useState<Screen>(() => parseScreenFromHash());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => getInitialTheme());
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -206,7 +221,7 @@ export function App() {
 
   const setScreen = useCallback((next: Screen) => {
     setScreenState(next);
-    setMoreOpen(false);
+    setDrawerOpen(false);
     const targetHash = `#/${next}`;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
@@ -274,20 +289,24 @@ export function App() {
   useEffect(() => {
     const onHashChange = () => {
       setScreenState(parseScreenFromHash());
-      setMoreOpen(false);
+      setDrawerOpen(false);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!drawerOpen) return;
+    drawerCloseRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        menuBtnRef.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [moreOpen]);
+  }, [drawerOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -1006,94 +1025,105 @@ export function App() {
   if (loading) {
     return (
       <div className="app-shell">
-        <main className="main-content" aria-busy="true" aria-label="Loading application">
+        <main id="main" tabIndex={-1} className="main-content" aria-busy="true" aria-label="Loading application">
           <div className="card">
-            <div className="skeleton" style={{ width: '45%', height: 18 }} />
+            <div className="skeleton" style={{ width: '45%', height: 20 }} />
             <div className="skeleton" style={{ width: '65%', height: 40 }} />
-            <div className="skeleton" style={{ width: '80%', height: 14 }} />
-            <div className="skeleton" style={{ width: '100%', height: 48 }} />
+            <div className="skeleton" style={{ width: '80%', height: 16 }} />
+            <div className="skeleton" style={{ width: '100%', height: 44 }} />
           </div>
           <div className="card">
-            <div className="skeleton" style={{ width: '50%', height: 18 }} />
-            <div className="skeleton" style={{ width: '100%', height: 14 }} />
-            <div className="skeleton" style={{ width: '90%', height: 14 }} />
+            <div className="skeleton" style={{ width: '50%', height: 20 }} />
+            <div className="skeleton" style={{ width: '100%', height: 16 }} />
+            <div className="skeleton" style={{ width: '90%', height: 16 }} />
           </div>
         </main>
       </div>
     );
   }
 
+  const renderNavGroups = () => (
+    <div className="sidebar-nav">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label} className="nav-group">
+          <div className="nav-group-label">{group.label}</div>
+          {group.items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`sidebar-link ${screen === item.id ? 'active' : ''}`}
+              aria-current={screen === item.id ? 'page' : undefined}
+              onClick={() => setScreen(item.id)}
+            >
+              {SCREEN_ICONS[item.id]}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="app-shell">
-      <aside className="sidebar" aria-label="Desktop navigation">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
+
+      <aside className="sidebar" aria-label="Primary navigation">
         <div className="sidebar-brand">
           <div className="brand-lockup">
             <AppLogo size={30} className="app-logo" />
             <span className="top-bar-title">AI Finance Planner</span>
           </div>
-          <div className="sync-pill" title={syncStatus}>
-            <span className={`sync-dot ${syncDotClass}`} aria-hidden="true" />
-            <span>{syncStatus}</span>
-          </div>
-        </div>
-
-        <nav className="sidebar-nav">
-          {DESKTOP_PRIMARY_NAV.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`sidebar-link ${screen === item.id ? 'active' : ''}`}
-              aria-current={screen === item.id ? 'page' : undefined}
-              onClick={() => setScreen(item.id)}
-            >
-              {SCREEN_ICONS[item.id]}
-              <span>{item.label}</span>
-            </button>
-          ))}
-
-          <div className="sidebar-divider" />
-
-          {SECONDARY_NAV.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`sidebar-link ${screen === item.id ? 'active' : ''}`}
-              aria-current={screen === item.id ? 'page' : undefined}
-              onClick={() => setScreen(item.id)}
-            >
-              {SCREEN_ICONS[item.id]}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-          >
-            {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
+            className="sync-pill"
             onClick={() => {
               void runSync().then((res) => {
                 showToast(res.message, res.ok ? 'good' : 'info');
               });
             }}
+            aria-label={`Sync status: ${syncStatus}. Click to sync now.`}
           >
-            Sync
+            <span className={`sync-dot ${syncDotClass}`} aria-hidden="true" />
+            <span>{syncStatus}</span>
+          </button>
+        </div>
+
+        <nav aria-label="Primary navigation">
+          {renderNavGroups()}
+        </nav>
+
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          >
+            {theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           </button>
         </div>
       </aside>
 
       <div className="workspace-area">
         <header className="top-bar">
-          <div className="brand-lockup">
-            <AppLogo size={26} className="app-logo" />
-            <span className="top-bar-title">{SCREEN_TITLES[screen]}</span>
+          <div className="top-bar-left">
+            <button
+              ref={menuBtnRef}
+              type="button"
+              className="btn btn-icon"
+              aria-expanded={drawerOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label="Open navigation menu"
+              onClick={() => setDrawerOpen(true)}
+            >
+              <MenuIcon size={20} />
+            </button>
+            <div className="brand-lockup">
+              <AppLogo size={26} className="app-logo" />
+              <span className="top-bar-title">{SCREEN_TITLES[screen]}</span>
+            </div>
           </div>
           <div className="top-bar-actions">
             <button
@@ -1109,23 +1139,15 @@ export function App() {
               <span className={`sync-dot ${syncDotClass}`} aria-hidden="true" />
               <span>Sync</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-            >
-              {theme === 'light' ? 'Dark' : 'Light'}
-            </button>
           </div>
         </header>
 
         <header className="desktop-header">
-          <h1 className="desktop-header-title">{SCREEN_TITLES[screen]}</h1>
+          <h1 className="h2">{SCREEN_TITLES[screen]}</h1>
           {screen !== 'spend' && screen !== 'payday' && (
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className="btn btn-primary btn-nowrap"
               onClick={() => setScreen('spend')}
             >
               + Log Spend
@@ -1133,7 +1155,11 @@ export function App() {
           )}
         </header>
 
-        <main className={`main-content ${screen === 'payday' ? 'main-content--narrow' : ''}`}>
+        <main
+          id="main"
+          tabIndex={-1}
+          className={`main-content ${screen === 'payday' || screen === 'settings' ? 'main-content--narrow' : ''}`}
+        >
         {localLoadError && (
           <div className="banner banner-info banner-row" role="alert">
             <span>{localLoadError}</span>
@@ -1298,7 +1324,7 @@ export function App() {
       </main>
       </div>
 
-      <nav className="bottom-nav" aria-label="Main navigation">
+      <nav className="bottom-nav" aria-label="Quick navigation">
         {PRIMARY_NAV.map((item) => (
           <button
             key={item.id}
@@ -1313,50 +1339,65 @@ export function App() {
         ))}
         <button
           type="button"
-          className={`nav-item ${moreOpen || isMoreActive ? 'active' : ''}`}
-          aria-expanded={moreOpen}
-          aria-controls="mobile-more-sheet"
-          onClick={() => setMoreOpen((prev) => !prev)}
+          className={`nav-item ${drawerOpen || isMoreActive ? 'active' : ''}`}
+          aria-expanded={drawerOpen}
+          aria-controls="mobile-nav-drawer"
+          onClick={() => setDrawerOpen((prev) => !prev)}
         >
-          <MoreIcon size={18} />
-          <span>More</span>
+          <MenuIcon size={18} />
+          <span>Menu</span>
         </button>
       </nav>
 
-      {moreOpen && (
+      {drawerOpen && (
         <div
-          className="sheet-backdrop"
+          className="drawer-backdrop"
           role="presentation"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setMoreOpen(false);
+            if (e.target === e.currentTarget) {
+              setDrawerOpen(false);
+              menuBtnRef.current?.focus();
+            }
           }}
         >
           <div
-            id="mobile-more-sheet"
-            className="sheet-panel"
+            id="mobile-nav-drawer"
+            className="drawer-panel"
             role="dialog"
             aria-modal="true"
-            aria-label="More tools and settings"
+            aria-label="Navigation menu"
           >
-            <div className="row">
-              <strong>All Tools</strong>
-              <button type="button" className="btn btn-sm" onClick={() => setMoreOpen(false)}>
-                Close
+            <div className="row-nowrap">
+              <div className="brand-lockup">
+                <AppLogo size={26} className="app-logo" />
+                <h2 className="h3">AI Finance Planner</h2>
+              </div>
+              <button
+                ref={drawerCloseRef}
+                type="button"
+                className="btn btn-icon"
+                aria-label="Close menu"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  menuBtnRef.current?.focus();
+                }}
+              >
+                <CloseIcon size={20} />
               </button>
             </div>
-            <div className="sheet-grid">
-              {MORE_SHEET_NAV.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`sheet-item ${screen === item.id ? 'active' : ''}`}
-                  aria-current={screen === item.id ? 'page' : undefined}
-                  onClick={() => setScreen(item.id)}
-                >
-                  {SCREEN_ICONS[item.id]}
-                  <span>{item.label}</span>
-                </button>
-              ))}
+
+            <nav aria-label="All screens">
+              {renderNavGroups()}
+            </nav>
+
+            <div className="sidebar-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              >
+                {theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              </button>
             </div>
           </div>
         </div>

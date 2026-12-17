@@ -42,23 +42,29 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
     overrides,
   );
 
-  // Rule-based tips (Version 1 — 100% offline)
-  const tips: string[] = [];
+  const tips: { text: string; tone: 'good' | 'warn' }[] = [];
   if (cycle && cycle.wantsAmountMinor > 0) {
     const wantsPctUsed = Math.round((wantsSpentMinor / cycle.wantsAmountMinor) * 100);
     const daysLeft = Math.max(0, daysBetweenIso(today, getCycleEndDate(cycle)) + 1);
     if (wantsPctUsed >= 75) {
-      tips.push(`Wants are ${wantsPctUsed}% used with ${daysLeft} days left.`);
+      tips.push({
+        text: `Wants are ${wantsPctUsed}% used with ${daysLeft} days left.`,
+        tone: 'warn',
+      });
     }
   }
   if (spentTodayMinor > effectiveMinor && effectiveMinor > 0) {
     const over = spentTodayMinor - effectiveMinor;
-    tips.push(
-      `You are over today's limit by ${formatMoney(over, settings.currencySymbol)}. Tomorrow's limit will adjust down.`,
-    );
+    tips.push({
+      text: `You are over today's limit by ${formatMoney(over, settings.currencySymbol)}. Tomorrow's limit will adjust down.`,
+      tone: 'warn',
+    });
   }
   if (tips.length === 0) {
-    tips.push('You are on track today. Keep logging every spend or mark No Spend!');
+    tips.push({
+      text: 'You are on track today. Keep logging every spend or mark No Spend!',
+      tone: 'good',
+    });
   }
 
   const askCanAfford = () => {
@@ -113,33 +119,39 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
   };
 
   return (
-    <>
+    <div className="two-col-grid">
       <section className="card">
         <div className="row">
-          <strong>Offline Money Coach</strong>
+          <h2 className="h3">Offline Money Coach</h2>
           <span className="badge badge-good">Works Offline</span>
         </div>
-        {tips.map((t, i) => (
-          <div key={i} className="banner banner-warn">
-            {t}
-          </div>
-        ))}
+        <div className="stack-tight">
+          {tips.map((t, i) => (
+            <div key={i} className={`banner ${t.tone === 'good' ? 'banner-good' : 'banner-warn'}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="card">
-        <strong>Ask your coach</strong>
+        <h2 className="h3">Ask your coach</h2>
         <form
-          className="field"
+          className="stack"
           onSubmit={(e) => {
             e.preventDefault();
             askCanAfford();
           }}
         >
-          <label className="field">
-            <span className="field-label">Item price ({settings.currencySymbol})</span>
-            <div className="input-action-row">
+          <div className="field">
+            <label htmlFor="coach-afford-input" className="field-label">
+              Item price ({settings.currencySymbol})
+            </label>
+            <div className="row" style={{ alignItems: 'stretch' }}>
               <input
-                className="input"
+                id="coach-afford-input"
+                className="input tabular-nums"
+                style={{ flex: '1 1 180px' }}
                 type="number"
                 inputMode="decimal"
                 step="0.01"
@@ -151,22 +163,24 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
                 Can I afford this?
               </button>
             </div>
-          </label>
+          </div>
         </form>
 
-        <button type="button" className="btn" onClick={askWhereMoneyWent}>
-          Where did my money go?
-        </button>
-        <button type="button" className="btn" onClick={askHitGoalFaster}>
-          How to hit my goal faster?
-        </button>
+        <div className="btn-group">
+          <button type="button" className="btn" onClick={askWhereMoneyWent}>
+            Where did my money go?
+          </button>
+          <button type="button" className="btn" onClick={askHitGoalFaster}>
+            How to hit my goal faster?
+          </button>
+        </div>
 
         {answer && (
-          <div className="banner" style={{ background: 'var(--surface-alt)' }}>
+          <div className="banner banner-info" role="status" aria-live="polite">
             {answer}
           </div>
         )}
       </section>
-    </>
+    </div>
   );
 }

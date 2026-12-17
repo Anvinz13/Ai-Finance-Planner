@@ -114,12 +114,13 @@ export function SpendLogScreen({
   });
   const recentSpends = filteredSpends.slice(0, visibleCount);
   const hasMoreSpends = filteredSpends.length > visibleCount;
+  const hasActiveFilters = bucketFilter !== 'All' || normalizedQuery.length > 0;
 
   return (
-    <>
+    <div className="workbench-split">
       {isPaydayBlocked ? (
         <section className="card">
-          <strong>Finish your 5-minute Payday Plan first</strong>
+          <h2 className="h3">Finish your 5-minute Payday Plan first</h2>
           <p className="muted" style={{ margin: 0 }}>
             Spend logging is paused on payday until you confirm or skip your plan.
           </p>
@@ -128,51 +129,72 @@ export function SpendLogScreen({
           </button>
         </section>
       ) : (
-        <form className="card" onSubmit={handleSave}>
+        <form className="card" onSubmit={handleSave} noValidate>
           <div className="row">
-            <strong>Quick Spend Log</strong>
+            <h2 className="h3">Quick Spend Log</h2>
             {isPetrol && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={onOpenPetrolScreen}
-              >
+              <button type="button" className="btn" onClick={onOpenPetrolScreen}>
                 Full Petrol Tracker
               </button>
             )}
           </div>
-          <div className="chip-grid" role="group" aria-label="Category">
-            {QUICK_CATEGORIES.map((c) => (
-              <button
-                type="button"
-                key={c.label}
-                className={`chip ${selectedCat.label === c.label ? 'selected' : ''}`}
-                onClick={() => setSelectedCat(c)}
-              >
-                {c.label}
-              </button>
-            ))}
+
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="field-label" style={{ marginBottom: 8 }}>
+              Category (assigns to Needs or Wants)
+            </legend>
+            <div className="chip-grid" role="group" aria-label="Spend category">
+              {QUICK_CATEGORIES.map((c) => (
+                <button
+                  type="button"
+                  key={c.label}
+                  className={`chip ${selectedCat.label === c.label ? 'selected' : ''}`}
+                  aria-pressed={selectedCat.label === c.label}
+                  onClick={() => setSelectedCat(c)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="field">
+            <label htmlFor="spend-amount" className="field-label">
+              Amount (required)
+            </label>
+            <div className={`input-unit-group ${error ? 'is-invalid' : ''}`}>
+              <span className="input-unit-slot" aria-hidden="true">
+                {settings.currencySymbol}
+              </span>
+              <input
+                id="spend-amount"
+                className="input tabular-nums"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                required
+                aria-invalid={error ? 'true' : undefined}
+                aria-describedby={error ? 'spend-form-error' : undefined}
+                placeholder="0.00"
+                value={amountText}
+                onChange={(e) => {
+                  setAmountText(e.target.value);
+                  if (error) setError('');
+                }}
+              />
+            </div>
           </div>
 
-          <label className="field">
-            <span className="field-label">Amount ({settings.currencySymbol}) *</span>
-            <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              placeholder={`Amount (${settings.currencySymbol})`}
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
-            />
-          </label>
-
           {isPetrol && (
-            <div className="row">
-              <label className="field" style={{ flex: 1 }}>
-                <span className="muted">Liters (optional)</span>
+            <div className="form-row-2">
+              <div className="field">
+                <label htmlFor="spend-petrol-liters" className="field-label">
+                  Liters (optional)
+                </label>
                 <input
-                  className="input"
+                  id="spend-petrol-liters"
+                  className="input tabular-nums"
                   type="number"
                   inputMode="decimal"
                   step="0.01"
@@ -180,11 +202,14 @@ export function SpendLogScreen({
                   value={petrolLitersText}
                   onChange={(e) => setPetrolLitersText(e.target.value)}
                 />
-              </label>
-              <label className="field" style={{ flex: 1 }}>
-                <span className="muted">Odometer km (optional)</span>
+              </div>
+              <div className="field">
+                <label htmlFor="spend-petrol-odo" className="field-label">
+                  Odometer km (optional)
+                </label>
                 <input
-                  className="input"
+                  id="spend-petrol-odo"
+                  className="input tabular-nums"
                   type="number"
                   inputMode="decimal"
                   step="0.1"
@@ -192,63 +217,75 @@ export function SpendLogScreen({
                   value={petrolOdoText}
                   onChange={(e) => setPetrolOdoText(e.target.value)}
                 />
-              </label>
+              </div>
             </div>
           )}
 
-          <label className="field">
-            <span className="muted">Note (optional)</span>
+          <div className="field">
+            <label htmlFor="spend-note" className="field-label">
+              Note (optional)
+            </label>
             <input
+              id="spend-note"
               className="input"
               type="text"
-              placeholder="Note (optional)"
+              placeholder="e.g. Lunch with team"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-          </label>
+          </div>
 
           {error && (
-            <div className="banner banner-bad" role="alert">
+            <div id="spend-form-error" className="banner banner-bad" role="alert">
               {error}
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary btn-block-mobile">
             Save {selectedCat.label} Spend
           </button>
         </form>
       )}
 
-      <section className="card">
+      <section className="card" aria-labelledby="recent-spends-heading">
         <div className="row">
-          <strong>Recent Spends</strong>
-          <span className="muted">
-            {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'}
-            {todayIso() === recentSpends[0]?.spendDate ? ' · Today' : ''}
-          </span>
+          <div>
+            <h2 id="recent-spends-heading" className="h3">
+              Recent Spends
+            </h2>
+            <div className="muted tabular-nums">
+              {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'}
+              {todayIso() === recentSpends[0]?.spendDate ? ' · Today' : ''}
+            </div>
+          </div>
         </div>
 
         {spends.length > 0 && (
           <div className="filter-bar">
-            <label className="field">
-              <span className="field-label">Search spends</span>
+            <div className="field" style={{ flex: '1 1 220px' }}>
+              <label htmlFor="spend-search" className="field-label">
+                Search spends
+              </label>
               <input
+                id="spend-search"
                 className="input"
                 type="search"
-                placeholder="Search category, note, or YYYY-MM-DD"
+                placeholder="Category, note, or YYYY-MM-DD"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setVisibleCount(20);
                 }}
               />
-            </label>
-            <div className="pill-row" role="group" aria-label="Filter by budget bucket">
+            </div>
+
+            <div className="segmented" role="group" aria-label="Filter by budget bucket">
               {(['All', 'Needs', 'Wants'] as const).map((bucket) => (
                 <button
                   key={bucket}
                   type="button"
-                  className={`pill ${bucketFilter === bucket ? 'selected' : ''}`}
+                  className={`segmented-btn ${bucketFilter === bucket ? 'active' : ''}`}
+                  aria-pressed={bucketFilter === bucket}
                   onClick={() => {
                     setBucketFilter(bucket);
                     setVisibleCount(20);
@@ -261,83 +298,89 @@ export function SpendLogScreen({
           </div>
         )}
 
-        {spends.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            No spends logged yet.
-          </p>
-        ) : recentSpends.length === 0 ? (
+        {recentSpends.length === 0 ? (
           <div className="subcard">
             <p className="muted" style={{ margin: 0 }}>
-              No spends match your current filter.
+              {spends.length === 0
+                ? 'No spends logged yet. Add your first expense using the form.'
+                : 'No spends match your current search or bucket filter.'}
             </p>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setSearchQuery('');
-                setBucketFilter('All');
-              }}
-            >
-              Clear filters
-            </button>
+            {hasActiveFilters && (
+              <div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setBucketFilter('All');
+                    setVisibleCount(20);
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
           </div>
         ) : (
-          <>
+          <div className="stack-tight">
             {recentSpends.map((s) => (
-              <div key={s.id} className="list-item list-item-stackable">
+              <div key={s.id} className="list-item list-item-row">
                 <div className="list-item-main">
-                  <div>
-                    <strong>{s.isNoSpend ? 'No Spend Day' : s.category}</strong>{' '}
-                    <span className="muted">({s.bucket})</span>
+                  <div className="btn-group" style={{ gap: 8 }}>
+                    <strong>{s.isNoSpend ? 'No Spend Day' : s.category}</strong>
+                    {!s.isNoSpend && (
+                      <span className="badge">{s.bucket}</span>
+                    )}
                   </div>
-                  <div className="muted">
+                  <div className="muted tabular-nums">
                     {formatDate(s.spendDate, settings.dateFormat)}
                     {s.note ? ` · ${s.note}` : ''}
                   </div>
                 </div>
                 <div className="list-item-actions">
                   <strong className="tabular-nums">
-                    {s.isNoSpend ? '0' : formatMoney(s.amountMinor, settings.currencySymbol)}
+                    {s.isNoSpend ? '₹0' : formatMoney(s.amountMinor, settings.currencySymbol)}
                   </strong>
                   {!s.isNoSpend && (
                     <button
                       type="button"
-                      className="btn btn-sm btn-nowrap"
+                      className="btn"
                       onClick={() =>
                         onSplitSpend({
                           title: s.note ? `${s.category}: ${s.note}` : s.category,
                           totalAmountMinor: s.amountMinor,
-                          sourceType: s.category === 'Petrol' ? 'Petrol' : 'Spend',
+                          sourceType: 'Spend',
                           sourceId: s.id,
                         })
                       }
                     >
-                      Google Split
+                      Split
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-sm btn-danger-outline btn-nowrap"
+                    className="btn btn-danger-outline"
+                    aria-label={`Delete ${s.isNoSpend ? 'No Spend Day' : s.category}`}
                     onClick={() => onDeleteSpend(s.id)}
-                    aria-label="Delete spend"
                   >
                     Delete
                   </button>
                 </div>
               </div>
             ))}
+
             {hasMoreSpends && (
               <button
                 type="button"
-                className="btn btn-sm"
-                onClick={() => setVisibleCount((c) => c + 20)}
+                className="btn"
+                onClick={() => setVisibleCount((prev) => prev + 20)}
               >
                 Show more ({filteredSpends.length - visibleCount} remaining)
               </button>
             )}
-          </>
+          </div>
         )}
       </section>
-    </>
+    </div>
   );
 }

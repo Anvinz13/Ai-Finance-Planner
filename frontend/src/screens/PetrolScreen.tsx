@@ -132,43 +132,43 @@ export function PetrolScreen({
   );
 
   return (
-    <>
-      <section className="card card-span-full">
+    <div className="stack-lg">
+      <section className="card">
         <div className="row">
           <div>
-            <strong>Petrol Expense Summary</strong>
-            <div className="muted">
+            <h2 className="h3">Petrol Expense Summary</h2>
+            <div className="muted tabular-nums">
               {summary.periodLabel} · {summary.fillUpsCount}{' '}
               {summary.fillUpsCount === 1 ? 'fill-up' : 'fill-ups'}
             </div>
           </div>
-          <span className="badge badge-good">Needs Bucket</span>
+          <span className="badge badge-secondary">Needs Bucket</span>
         </div>
 
-        <div className="metric-grid-4">
-          <div className="metric-tile">
-            <span className="muted">Total Spent</span>
-            <strong className="metric-value">
+        <div className="kpi-grid">
+          <div className="subcard">
+            <span className="kpi-label">Total Spent</span>
+            <strong className="kpi-value">
               {formatMoney(summary.totalSpentMinor, settings.currencySymbol)}
             </strong>
           </div>
-          <div className="metric-tile">
-            <span className="muted">Total Fuel</span>
-            <strong className="metric-value">
+          <div className="subcard">
+            <span className="kpi-label">Total Fuel</span>
+            <strong className="kpi-value">
               {summary.totalLiters > 0 ? `${summary.totalLiters} L` : '—'}
             </strong>
           </div>
-          <div className="metric-tile">
-            <span className="muted">Avg Price / L</span>
-            <strong className="metric-value">
+          <div className="subcard">
+            <span className="kpi-label">Avg Price / L</span>
+            <strong className="kpi-value">
               {summary.avgPricePerLiterMinor !== null
                 ? formatMoney(summary.avgPricePerLiterMinor, settings.currencySymbol)
                 : '—'}
             </strong>
           </div>
-          <div className="metric-tile">
-            <span className="muted">Est. Mileage</span>
-            <strong className="metric-value">
+          <div className="subcard">
+            <span className="kpi-label">Est. Mileage</span>
+            <strong className="kpi-value">
               {summary.estimatedMileageKmPerL !== null
                 ? `${summary.estimatedMileageKmPerL} km/L`
                 : '—'}
@@ -177,206 +177,246 @@ export function PetrolScreen({
         </div>
       </section>
 
-      <form className="card" onSubmit={handleSubmit}>
-        <strong>Log Petrol Expense</strong>
+      <div className="workbench-split">
+        <form className="card" onSubmit={handleSubmit} noValidate>
+          <h2 className="h3">Log Petrol Expense</h2>
 
-        <div className="row">
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Amount ({settings.currencySymbol}) *</span>
-            <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              placeholder={`e.g. 500 (${settings.currencySymbol})`}
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
-            />
-          </label>
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Date *</span>
-            <input
-              className="input"
-              type="date"
-              value={expenseDate}
-              onChange={(e) => setExpenseDate(e.target.value)}
-            />
-          </label>
-        </div>
+          <div className="form-row-2">
+            <div className="field">
+              <label htmlFor="petrol-amount" className="field-label">
+                Amount (required)
+              </label>
+              <div className={`input-unit-group ${error ? 'is-invalid' : ''}`}>
+                <span className="input-unit-slot" aria-hidden="true">
+                  {settings.currencySymbol}
+                </span>
+                <input
+                  id="petrol-amount"
+                  className="input tabular-nums"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  aria-invalid={error ? 'true' : undefined}
+                  aria-describedby={error ? 'petrol-form-error' : undefined}
+                  placeholder="500"
+                  value={amountText}
+                  onChange={(e) => setAmountText(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="petrol-date" className="field-label">
+                Date (required)
+              </label>
+              <input
+                id="petrol-date"
+                className="input tabular-nums"
+                type="date"
+                value={expenseDate}
+                onChange={(e) => setExpenseDate(e.target.value)}
+              />
+            </div>
+          </div>
 
-        <div className="row">
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Liters (optional)</span>
-            <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              placeholder="e.g. 5.0"
-              value={litersText}
-              onChange={(e) => handleLitersOrPriceChange(e.target.value, pricePerLiterText)}
-            />
-          </label>
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Price / Liter (optional)</span>
-            <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              placeholder="e.g. 103.50"
-              value={pricePerLiterText}
-              onChange={(e) => handleLitersOrPriceChange(litersText, e.target.value)}
-            />
-          </label>
-        </div>
+          <div className="form-row-2">
+            <div className="field">
+              <label htmlFor="petrol-liters" className="field-label">
+                Liters (optional)
+              </label>
+              <input
+                id="petrol-liters"
+                className="input tabular-nums"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                placeholder="e.g. 5.0"
+                value={litersText}
+                onChange={(e) => handleLitersOrPriceChange(e.target.value, pricePerLiterText)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="petrol-ppl" className="field-label">
+                Price / Liter (optional)
+              </label>
+              <input
+                id="petrol-ppl"
+                className="input tabular-nums"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                placeholder="e.g. 103.50"
+                value={pricePerLiterText}
+                onChange={(e) => handleLitersOrPriceChange(litersText, e.target.value)}
+              />
+            </div>
+          </div>
 
-        <div className="row">
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Odometer km (optional)</span>
+          <div className="form-row-2">
+            <div className="field">
+              <label htmlFor="petrol-odo" className="field-label">
+                Odometer km (optional)
+              </label>
+              <input
+                id="petrol-odo"
+                className="input tabular-nums"
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="0"
+                placeholder="e.g. 24510"
+                value={odometerText}
+                onChange={(e) => setOdometerText(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="petrol-vehicle" className="field-label">
+                Vehicle (optional)
+              </label>
+              <input
+                id="petrol-vehicle"
+                className="input"
+                type="text"
+                placeholder="e.g. Bike / Car"
+                value={vehicleName}
+                onChange={(e) => setVehicleName(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="petrol-station" className="field-label">
+              Fuel Station (optional)
+            </label>
             <input
-              className="input"
-              type="number"
-              inputMode="decimal"
-              step="0.1"
-              min="0"
-              placeholder="e.g. 24510"
-              value={odometerText}
-              onChange={(e) => setOdometerText(e.target.value)}
-            />
-          </label>
-          <label className="field" style={{ flex: 1 }}>
-            <span className="muted">Vehicle (optional)</span>
-            <input
+              id="petrol-station"
               className="input"
               type="text"
-              placeholder="e.g. Bike / Car"
-              value={vehicleName}
-              onChange={(e) => setVehicleName(e.target.value)}
+              placeholder="e.g. IndianOil Highway Pump"
+              value={stationName}
+              onChange={(e) => setStationName(e.target.value)}
             />
-          </label>
-        </div>
-
-        <label className="field">
-          <span className="muted">Fuel Station / Note (optional)</span>
-          <input
-            className="input"
-            type="text"
-            placeholder="e.g. IndianOil Highway Pump"
-            value={stationName}
-            onChange={(e) => setStationName(e.target.value)}
-          />
-        </label>
-
-        <label className="field">
-          <span className="muted">Trip / Additional Note (optional)</span>
-          <input
-            className="input"
-            type="text"
-            placeholder="e.g. Full tank before weekend trip"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </label>
-
-        {error && (
-          <div className="banner badge-bad" role="alert">
-            {error}
           </div>
-        )}
-        {successMsg && (
-          <div className="banner badge-good" role="status">
-            {successMsg}
+
+          <div className="field">
+            <label htmlFor="petrol-note" className="field-label">
+              Trip / Additional Note (optional)
+            </label>
+            <input
+              id="petrol-note"
+              className="input"
+              type="text"
+              placeholder="e.g. Full tank before weekend trip"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </div>
-        )}
 
-        <button type="submit" className="btn btn-primary">
-          Save Petrol Expense
-        </button>
-      </form>
+          {error && (
+            <div id="petrol-form-error" className="banner banner-bad" role="alert">
+              {error}
+            </div>
+          )}
+          {successMsg && (
+            <div className="banner banner-good" role="status">
+              {successMsg}
+            </div>
+          )}
 
-      <section className="card">
-        <strong>Petrol Expense Log</strong>
-        {sortedExpenses.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            No petrol expenses logged yet. Add a fill-up to track spending, fuel volume, and
-            estimated mileage.
-          </p>
-        ) : (
-          sortedExpenses.map((p) => {
-            const details: string[] = [formatDate(p.expenseDate, settings.dateFormat)];
-            if (p.liters !== null) details.push(`${p.liters} L`);
-            if (p.pricePerLiterMinor !== null) {
-              details.push(`${formatMoney(p.pricePerLiterMinor, settings.currencySymbol)}/L`);
-            }
-            if (p.odometerKm !== null) details.push(`${p.odometerKm} km`);
-            if (p.note) details.push(p.note);
+          <button type="submit" className="btn btn-primary btn-block-mobile">
+            Save Petrol Expense
+          </button>
+        </form>
 
-            return (
-              <div key={p.id} className="list-item list-item-stackable">
-                <div className="list-item-main">
-                  <div>
-                    <strong>{p.stationName || p.vehicleName || 'Petrol Fill-up'}</strong>
-                    {p.stationName && p.vehicleName && (
-                      <span className="muted"> ({p.vehicleName})</span>
-                    )}
-                  </div>
-                  <div className="muted">{details.join(' · ')}</div>
-                </div>
-                <div className="list-item-actions">
-                  <strong>{formatMoney(p.amountMinor, settings.currencySymbol)}</strong>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-nowrap"
-                    onClick={() =>
-                      onSplitPetrol({
-                        title: p.stationName ? `Petrol · ${p.stationName}` : 'Petrol Expense',
-                        totalAmountMinor: p.amountMinor,
-                        sourceType: 'Petrol',
-                        sourceId: p.id,
-                      })
-                    }
-                  >
-                    Google Split
-                  </button>
-                  {confirmDeleteId === p.id ? (
-                    <div className="row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger btn-nowrap"
-                        onClick={() => {
-                          onDeletePetrolExpense(p);
-                          setConfirmDeleteId(null);
-                        }}
-                      >
-                        Confirm
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-nowrap"
-                        onClick={() => setConfirmDeleteId(null)}
-                      >
-                        Cancel
-                      </button>
+        <section className="card">
+          <h2 className="h3">Petrol Expense Log</h2>
+          {sortedExpenses.length === 0 ? (
+            <div className="subcard">
+              <p className="muted" style={{ margin: 0 }}>
+                No petrol expenses logged yet. Add a fill-up to track spending, fuel volume, and
+                estimated mileage.
+              </p>
+            </div>
+          ) : (
+            <div className="stack-tight">
+              {sortedExpenses.map((p) => {
+                const details: string[] = [formatDate(p.expenseDate, settings.dateFormat)];
+                if (p.liters !== null) details.push(`${p.liters} L`);
+                if (p.pricePerLiterMinor !== null) {
+                  details.push(`${formatMoney(p.pricePerLiterMinor, settings.currencySymbol)}/L`);
+                }
+                if (p.odometerKm !== null) details.push(`${p.odometerKm} km`);
+                if (p.note) details.push(p.note);
+
+                return (
+                  <div key={p.id} className="list-item list-item-row">
+                    <div className="list-item-main">
+                      <div>
+                        <strong>{p.stationName || p.vehicleName || 'Petrol Fill-up'}</strong>
+                        {p.stationName && p.vehicleName && (
+                          <span className="muted"> ({p.vehicleName})</span>
+                        )}
+                      </div>
+                      <div className="muted tabular-nums">{details.join(' · ')}</div>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-nowrap"
-                      onClick={() => setConfirmDeleteId(p.id)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </section>
-    </>
+                    <div className="list-item-actions">
+                      <strong className="tabular-nums">
+                        {formatMoney(p.amountMinor, settings.currencySymbol)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-nowrap"
+                        onClick={() =>
+                          onSplitPetrol({
+                            title: p.stationName ? `Petrol · ${p.stationName}` : 'Petrol Expense',
+                            totalAmountMinor: p.amountMinor,
+                            sourceType: 'Petrol',
+                            sourceId: p.id,
+                          })
+                        }
+                      >
+                        Google Split
+                      </button>
+                      {confirmDeleteId === p.id ? (
+                        <div className="btn-group" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-nowrap"
+                            onClick={() => {
+                              onDeletePetrolExpense(p);
+                              setConfirmDeleteId(null);
+                            }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-nowrap"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline btn-nowrap"
+                          onClick={() => setConfirmDeleteId(p.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
