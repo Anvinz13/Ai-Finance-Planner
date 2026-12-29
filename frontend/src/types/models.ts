@@ -1,7 +1,21 @@
 export type DateFormatOption = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
 export type SpendBucket = 'Needs' | 'Wants';
-export type BillCategory = 'Rent' | 'EMI' | 'Recharge' | 'Split' | 'Other';
-export type BillRepeat = 'None' | 'Monthly' | 'Weekly';
+export type BillKind = 'Bill' | 'Need';
+export type BillCategory =
+  | 'Rent'
+  | 'EMI'
+  | 'Recharge'
+  | 'Money Borrowed'
+  | 'Google Split'
+  | 'Split'
+  | 'Groceries'
+  | 'Household'
+  | 'Health'
+  | 'Transport'
+  | 'Personal Care'
+  | 'Utilities'
+  | 'Other';
+export type BillRepeat = 'None' | 'Monthly' | 'Weekly' | (string & {});
 export type SplitMode = 'Equal' | 'Custom';
 export type SplitSourceType = 'Manual' | 'FoodBill' | 'Spend' | 'Bill' | 'Petrol';
 
@@ -52,6 +66,7 @@ export interface SpendEntry {
 
 export interface Bill {
   id: string;
+  kind?: BillKind;
   name: string;
   category: BillCategory;
   amountMinor: number;
@@ -161,6 +176,18 @@ export interface ExpenseSplit {
   isDeleted: boolean;
 }
 
+export interface SpendTemplate {
+  id: string;
+  name: string;
+  amountMinor: number;
+  bucket: SpendBucket;
+  category: string;
+  note: string | null;
+  usageCount: number;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
 export type SyncEntityType =
   | 'settings'
   | 'paydayCycles'
@@ -171,7 +198,8 @@ export type SyncEntityType =
   | 'foodMenuItems'
   | 'foodBills'
   | 'petrolExpenses'
-  | 'expenseSplits';
+  | 'expenseSplits'
+  | 'spendTemplates';
 
 export interface SyncOutboxItem {
   id: string;

@@ -64,6 +64,7 @@ public sealed class SpendEntry
 public sealed class Bill
 {
     public Guid Id { get; set; }
+    public string Kind { get; set; } = "Bill"; // Bill | Need
     public string Name { get; set; } = string.Empty;
     public string Category { get; set; } = "Rent"; // Rent | EMI | Recharge | Other
     public long AmountMinor { get; set; }
@@ -174,6 +175,22 @@ public sealed class ExpenseSplit
     public string? Note { get; set; }
     public DateOnly SplitDate { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Reusable 1-tap quick-add spend template.
+/// </summary>
+public sealed class SpendTemplate
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public long AmountMinor { get; set; }
+    public string Bucket { get; set; } = "Wants"; // Needs | Wants
+    public string Category { get; set; } = "Food";
+    public string? Note { get; set; }
+    public int UsageCount { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public bool IsDeleted { get; set; }
 }

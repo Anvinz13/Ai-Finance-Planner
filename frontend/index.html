@@ -14,6 +14,24 @@
       rel="stylesheet"
     />
     <title>AI Finance Planner</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('afp-theme') || 'system';
+          var resolved =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+              ? 'dark'
+              : 'light';
+          document.documentElement.setAttribute('data-theme', resolved);
+          document.documentElement.setAttribute('data-theme-mode', mode);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0F1522' : '#1F4FBF');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -33,6 +33,8 @@ public static class SyncEndpoints
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
             var expenseSplits = await db.ExpenseSplits.AsNoTracking()
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var spendTemplates = await db.SpendTemplates.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
 
             return Results.Ok(new SyncPayload(
                 settings,
@@ -45,7 +47,8 @@ public static class SyncEndpoints
                 foodMenuItems,
                 foodBills,
                 petrolExpenses,
-                expenseSplits));
+                expenseSplits,
+                spendTemplates));
         });
 
         app.MapPost("/api/sync", async (SyncPayload incoming, AppDbContext db, CancellationToken ct) =>
@@ -72,6 +75,7 @@ public static class SyncEndpoints
             await UpsertByTimestampAsync(db, db.FoodBills, incoming.FoodBills ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.PetrolExpenses, incoming.PetrolExpenses ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.ExpenseSplits, incoming.ExpenseSplits ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.SpendTemplates, incoming.SpendTemplates ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
 
             await db.SaveChangesAsync(ct);
 

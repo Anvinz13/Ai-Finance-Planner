@@ -16,6 +16,7 @@ import type {
   PetrolExpense,
   SavingGoal,
   SpendEntry,
+  SpendTemplate,
   UserSettings,
 } from '../types/models';
 
@@ -32,6 +33,7 @@ interface SyncServerResponse {
   foodBills?: FoodBill[];
   petrolExpenses?: PetrolExpense[];
   expenseSplits?: ExpenseSplit[];
+  spendTemplates?: SpendTemplate[];
   serverTimestampUtc: string;
 }
 
@@ -86,6 +88,9 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
           expenseSplits: outbox
             .filter((i) => i.entityType === 'expenseSplits')
             .map((i) => i.payload),
+          spendTemplates: outbox
+            .filter((i) => i.entityType === 'spendTemplates')
+            .map((i) => i.payload),
           serverTimestampUtc: new Date().toISOString(),
         }),
       });
@@ -113,13 +118,22 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
     if (data.settings) await saveLocalRecord('settings', data.settings, false);
     for (const c of data.paydayCycles) await saveLocalRecord('paydayCycles', c, false);
     for (const s of data.spendEntries) await saveLocalRecord('spendEntries', s, false);
-    for (const b of data.bills) await saveLocalRecord('bills', b, false);
+    if (data.bills.length > 0) {
+      const localBills = (await loadLocalSnapshot()).bills;
+      const localKindById = new Map(localBills.map((lb) => [lb.id, lb.kind]));
+      for (const b of data.bills) {
+        const localKind = localKindById.get(b.id);
+        const merged = b.kind === undefined && localKind ? { ...b, kind: localKind } : b;
+        await saveLocalRecord('bills', merged, false);
+      }
+    }
     for (const g of data.savingGoals) await saveLocalRecord('savingGoals', g, false);
     for (const o of data.dailyLimitOverrides) await saveLocalRecord('dailyLimitOverrides', o, false);
     for (const f of data.foodMenuItems ?? []) await saveLocalRecord('foodMenuItems', f, false);
     for (const fb of data.foodBills ?? []) await saveLocalRecord('foodBills', fb, false);
     for (const p of data.petrolExpenses ?? []) await saveLocalRecord('petrolExpenses', p, false);
     for (const sp of data.expenseSplits ?? []) await saveLocalRecord('expenseSplits', sp, false);
+    for (const st of data.spendTemplates ?? []) await saveLocalRecord('spendTemplates', st, false);
 
     await setLastSyncTime(data.serverTimestampUtc);
     return { ok: true, message: 'Synced' };

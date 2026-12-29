@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { ThemeMode } from '../App';
+import { MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
 import { formatMoney, parseMajorToMinor, todayIso } from '../domain/finance';
 import type { DateFormatOption, UserSettings } from '../types/models';
 
@@ -11,9 +13,10 @@ const CURRENCIES = [
 
 interface Props {
   settings: UserSettings;
-  theme: 'light' | 'dark';
+  themeMode: ThemeMode;
+  resolvedTheme: 'light' | 'dark';
   syncStatus: string;
-  onToggleTheme: () => void;
+  onChangeThemeMode: (mode: ThemeMode) => void;
   onSaveSettings: (updated: UserSettings) => void;
   onSetTodayOverride: (limitMinor: number, reason: string) => void;
   onSyncNow: () => void;
@@ -21,9 +24,10 @@ interface Props {
 
 export function SettingsScreen({
   settings,
-  theme,
+  themeMode,
+  resolvedTheme,
   syncStatus,
-  onToggleTheme,
+  onChangeThemeMode,
   onSaveSettings,
   onSetTodayOverride,
   onSyncNow,
@@ -105,11 +109,47 @@ export function SettingsScreen({
         <div className="row">
           <div>
             <strong>Appearance</strong>
-            <div className="muted">Current theme: {theme === 'light' ? 'Light' : 'Dark'}</div>
+            <div className="muted">
+              {themeMode === 'system'
+                ? `Following system (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})`
+                : `Using ${themeMode === 'dark' ? 'Dark' : 'Light'} theme`}
+            </div>
           </div>
-          <button type="button" className="btn" onClick={onToggleTheme}>
-            Switch to {theme === 'light' ? 'Dark' : 'Light'} Mode
-          </button>
+          <div className="segmented" role="group" aria-label="Appearance theme">
+            <button
+              type="button"
+              className={`segmented-btn ${themeMode === 'light' ? 'active' : ''}`}
+              aria-pressed={themeMode === 'light'}
+              onClick={() => onChangeThemeMode('light')}
+            >
+              <span className="cmd-option-main">
+                <SunIcon size={16} />
+                <span>Light</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${themeMode === 'dark' ? 'active' : ''}`}
+              aria-pressed={themeMode === 'dark'}
+              onClick={() => onChangeThemeMode('dark')}
+            >
+              <span className="cmd-option-main">
+                <MoonIcon size={16} />
+                <span>Dark</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${themeMode === 'system' ? 'active' : ''}`}
+              aria-pressed={themeMode === 'system'}
+              onClick={() => onChangeThemeMode('system')}
+            >
+              <span className="cmd-option-main">
+                <MonitorIcon size={16} />
+                <span>System</span>
+              </span>
+            </button>
+          </div>
         </div>
       </section>
 

@@ -14,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<FoodBill> FoodBills => Set<FoodBill>();
     public DbSet<PetrolExpense> PetrolExpenses => Set<PetrolExpense>();
     public DbSet<ExpenseSplit> ExpenseSplits => Set<ExpenseSplit>();
+    public DbSet<SpendTemplate> SpendTemplates => Set<SpendTemplate>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -43,5 +44,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<ExpenseSplit>()
             .HasIndex(s => new { s.SplitDate, s.UpdatedAtUtc });
+
+        modelBuilder.Entity<SpendTemplate>()
+            .HasIndex(t => t.UpdatedAtUtc);
     }
 }

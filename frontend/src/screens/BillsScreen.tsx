@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import {
   daysBetweenIso,
+  formatBillRepeat,
   formatDate,
   formatMoney,
   getDueBillAlerts,
+  getNextMonthKey,
   getPendingSplitItems,
+  getPreviousMonthKey,
   parseMajorToMinor,
   todayIso,
 } from '../domain/finance';
@@ -13,17 +16,20 @@ import type {
   BillCategory,
   BillRepeat,
   ExpenseSplit,
-  SplitSourceType,
+  SpendEntry,
   UserSettings,
 } from '../types/models';
 
 interface Props {
+  mode?: 'bills' | 'needs';
   settings: UserSettings;
   bills: Bill[];
+  spends: SpendEntry[];
   expenseSplits: ExpenseSplit[];
   paydayDraftStep: number | null;
   onResumePayday: () => void;
   onAddBill: (bill: {
+    kind: 'Bill' | 'Need';
     name: string;
     category: BillCategory;
     amountMinor: number;
@@ -32,35 +38,80 @@ interface Props {
   }) => void;
   onMarkPaid: (bill: Bill) => void;
   onDeleteBill: (id: string) => void;
-  onSplitBill: (prefill: {
-    title: string;
-    totalAmountMinor: number;
-    sourceType: SplitSourceType;
-    sourceId: string;
-  }) => void;
   onGoSplit: () => void;
 }
 
+const BILL_CATEGORIES: { value: BillCategory; label: string }[] = [
+  { value: 'Rent', label: 'Rent' },
+  { value: 'EMI', label: 'EMI' },
+  { value: 'Recharge', label: 'Recharge' },
+  { value: 'Money Borrowed', label: 'Money Borrowed (I owe)' },
+  { value: 'Google Split', label: 'Google Split (I owe)' },
+  { value: 'Other', label: 'Other' },
+];
+
+const NEED_CATEGORIES: { value: BillCategory; label: string }[] = [
+  { value: 'Groceries', label: 'Groceries' },
+  { value: 'Household', label: 'Household' },
+  { value: 'Health', label: 'Health' },
+  { value: 'Transport', label: 'Transport' },
+  { value: 'Personal Care', label: 'Personal Care' },
+  { value: 'Utilities', label: 'Utilities' },
+  { value: 'Other', label: 'Other' },
+];
+
+function formatMonthLabel(isoDate: string): string {
+  const [y, m] = isoDate.split('-').map(Number);
+  if (!y || !m) return isoDate;
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export function BillsScreen({
+  mode = 'bills',
   settings,
   bills,
+  spends,
   expenseSplits,
   paydayDraftStep,
   onResumePayday,
   onAddBill,
   onMarkPaid,
   onDeleteBill,
-  onSplitBill,
   onGoSplit,
 }: Props) {
+  const isNeeds = mode === 'needs';
+  const categoryOptions = isNeeds ? NEED_CATEGORIES : BILL_CATEGORIES;
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<BillCategory>('Rent');
+  const [category, setCategory] = useState<BillCategory>(isNeeds ? 'Groceries' : 'Rent');
   const [amountText, setAmountText] = useState('');
   const [dueDate, setDueDate] = useState(todayIso());
-  const [repeat, setRepeat] = useState<BillRepeat>('Monthly');
+  const [needMonth, setNeedMonth] = useState(() => todayIso().slice(0, 7));
+  const [repeat, setRepeat] = useState<string>('Monthly');
+  const [customEvery, setCustomEvery] = useState('28');
+  const [customUnit, setCustomUnit] = useState<'days' | 'weeks' | 'months' | 'years'>('days');
+  const [showScheduled, setShowScheduled] = useState(false);
+  const [billView, setBillView] = useState<
+    'active' | 'nextMonth' | 'thisMonth' | 'lastMonth' | 'customMonth'
+  >('active');
+  const [selectedMonth, setSelectedMonth] = useState(() => todayIso().slice(0, 7));
   const [error, setError] = useState('');
 
   const today = todayIso();
+  const thisMonthKey = today.slice(0, 7);
+  const lastMonthKey = getPreviousMonthKey(today);
+  const nextMonthKey = getNextMonthKey(today);
+  const activePaidMonthKey =
+    billView === 'thisMonth'
+      ? thisMonthKey
+      : billView === 'lastMonth'
+        ? lastMonthKey
+        : selectedMonth;
+  const isFutureView =
+    billView === 'nextMonth' || (billView === 'customMonth' && selectedMonth > thisMonthKey);
+  const targetFutureMonthKey = billView === 'nextMonth' ? nextMonthKey : selectedMonth;
   const { dueToday, dueSoon } = getDueBillAlerts(bills, today);
   const pendingSplits = getPendingSplitItems(expenseSplits);
   const pendingSplitsTotalMinor = pendingSplits.reduce((sum, item) => sum + item.remainingMinor, 0);
@@ -69,20 +120,101 @@ export function BillsScreen({
     e.preventDefault();
     const amountMinor = parseMajorToMinor(amountText);
     if (!name.trim() || amountMinor <= 0) {
-      setError('Enter a bill name and amount greater than 0.');
+      setError(`Enter a ${isNeeds ? 'need' : 'bill'} name and amount greater than 0.`);
       return;
     }
+
+    let resolvedRepeat: BillRepeat = repeat;
+    if (repeat === '__custom__') {
+      const n = Number.parseInt(customEvery, 10);
+      if (Number.isNaN(n) || n < 1) {
+        setError('Custom repeat interval must be 1 or greater.');
+        return;
+      }
+      const unitLabel = n === 1 ? customUnit.replace(/s$/, '') : customUnit;
+      resolvedRepeat = `Every ${n} ${unitLabel}`;
+    }
+
     setError('');
-    onAddBill({ name: name.trim(), category, amountMinor, dueDate, repeat });
+    onAddBill({
+      kind: isNeeds ? 'Need' : 'Bill',
+      name: name.trim(),
+      category,
+      amountMinor,
+      dueDate: isNeeds ? `${needMonth}-01` : dueDate,
+      repeat: resolvedRepeat,
+    });
     setName('');
     setAmountText('');
   };
 
-  const sorted = [...bills].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const sorted = [...bills]
+    .filter((b) => !b.isPaid)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  // Paid recurring bills stay hidden until 3 days before their next due date;
+  // recurring needs stay hidden until their next scheduled month arrives.
+  const isWaitingNextCycle = (b: Bill) =>
+    b.repeat !== 'None' &&
+    b.paidDate !== null &&
+    (isNeeds ? b.dueDate.slice(0, 7) > thisMonthKey : daysBetweenIso(today, b.dueDate) > 3);
+
+  const activeBills = sorted.filter((b) => !isWaitingNextCycle(b));
+  const scheduledRecurring = sorted.filter(isWaitingNextCycle);
+  const futurePlannedItems = isFutureView
+    ? sorted.filter((b) => b.dueDate.slice(0, 7) === targetFutureMonthKey)
+    : [];
+  const futurePlannedTotalMinor = futurePlannedItems.reduce((sum, b) => sum + b.amountMinor, 0);
+
+  // Build paid bills list for the chosen month from both Bill records and logged "Bill: ..." spends
+  const paidBillsForMonth = (() => {
+    if (billView === 'active' || isFutureView) return [];
+    const items: {
+      id: string;
+      name: string;
+      category: string;
+      amountMinor: number;
+      paidDate: string;
+    }[] = [];
+    const seenKeys = new Set<string>();
+
+    const notePrefix = isNeeds ? 'Need: ' : 'Bill: ';
+    for (const s of spends) {
+      if (s.isNoSpend || !s.spendDate.startsWith(activePaidMonthKey)) continue;
+      if (!s.note || !s.note.startsWith(notePrefix)) continue;
+      const billName = s.note.slice(notePrefix.length).trim();
+      const key = `${billName.toLowerCase()}|${s.spendDate}|${s.amountMinor}`;
+      seenKeys.add(key);
+      items.push({
+        id: `spend-${s.id}`,
+        name: billName,
+        category: s.category,
+        amountMinor: s.amountMinor,
+        paidDate: s.spendDate,
+      });
+    }
+
+    for (const b of bills) {
+      if (!b.paidDate || !b.paidDate.startsWith(activePaidMonthKey)) continue;
+      const key = `${b.name.toLowerCase()}|${b.paidDate}|${b.amountMinor}`;
+      if (seenKeys.has(key)) continue;
+      items.push({
+        id: `bill-${b.id}`,
+        name: b.name,
+        category: b.category,
+        amountMinor: b.amountMinor,
+        paidDate: b.paidDate,
+      });
+    }
+
+    return items.sort((a, b) => b.paidDate.localeCompare(a.paidDate));
+  })();
+
+  const paidMonthTotalMinor = paidBillsForMonth.reduce((sum, item) => sum + item.amountMinor, 0);
 
   return (
     <div className="stack-lg">
-      {paydayDraftStep !== null && (
+      {!isNeeds && paydayDraftStep !== null && (
         <div className="banner banner-info" role="region" aria-label="Payday Plan progress">
           <span>
             Payday Plan in progress (Step {paydayDraftStep} of 5). Add or edit bills, then continue.
@@ -97,7 +229,7 @@ export function BillsScreen({
         </div>
       )}
 
-      {(dueToday.length > 0 || dueSoon.length > 0) && (
+      {!isNeeds && (dueToday.length > 0 || dueSoon.length > 0) && (
         <div className="banner banner-warn" role="status">
           <span>
             {dueToday.length > 0
@@ -107,7 +239,7 @@ export function BillsScreen({
         </div>
       )}
 
-      {pendingSplits.length > 0 && (
+      {!isNeeds && pendingSplits.length > 0 && (
         <section className="card" aria-label="Pending Google Split Reminders">
           <div className="row">
             <div>
@@ -154,11 +286,11 @@ export function BillsScreen({
 
       <div className="workbench-split">
         <form className="card" onSubmit={handleSubmit} noValidate>
-          <h2 className="h3">Add Bill</h2>
+          <h2 className="h3">{isNeeds ? 'Add Need' : 'Add Bill'}</h2>
 
           <div className="field">
             <label htmlFor="bill-name" className="field-label">
-              Bill name (required)
+              {isNeeds ? 'Need name (required)' : 'Bill name (required)'}
             </label>
             <input
               id="bill-name"
@@ -166,7 +298,7 @@ export function BillsScreen({
               required
               aria-invalid={error && !name.trim() ? 'true' : undefined}
               aria-describedby={error ? 'bill-form-error' : undefined}
-              placeholder="e.g. Home Rent"
+              placeholder={isNeeds ? 'e.g. Monthly Groceries' : 'e.g. Home Rent'}
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -186,10 +318,11 @@ export function BillsScreen({
                 value={category}
                 onChange={(e) => setCategory(e.target.value as BillCategory)}
               >
-                <option value="Rent">Rent</option>
-                <option value="EMI">EMI</option>
-                <option value="Recharge">Recharge</option>
-                <option value="Other">Other</option>
+                {categoryOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="field">
@@ -200,14 +333,56 @@ export function BillsScreen({
                 id="bill-repeat"
                 className="input"
                 value={repeat}
-                onChange={(e) => setRepeat(e.target.value as BillRepeat)}
+                onChange={(e) => setRepeat(e.target.value)}
               >
                 <option value="Monthly">Monthly</option>
                 <option value="Weekly">Weekly</option>
                 <option value="None">One-time</option>
+                <option value="__custom__">Custom...</option>
               </select>
             </div>
           </div>
+
+          {repeat === '__custom__' && (
+            <div className="form-row-2">
+              <div className="field">
+                <label htmlFor="bill-custom-every" className="field-label">
+                  Repeat every
+                </label>
+                <input
+                  id="bill-custom-every"
+                  className="input tabular-nums"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  step="1"
+                  value={customEvery}
+                  onChange={(e) => {
+                    setCustomEvery(e.target.value);
+                    if (error) setError('');
+                  }}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="bill-custom-unit" className="field-label">
+                  Unit
+                </label>
+                <select
+                  id="bill-custom-unit"
+                  className="input"
+                  value={customUnit}
+                  onChange={(e) =>
+                    setCustomUnit(e.target.value as 'days' | 'weeks' | 'months' | 'years')
+                  }
+                >
+                  <option value="days">Days</option>
+                  <option value="weeks">Weeks</option>
+                  <option value="months">Months</option>
+                  <option value="years">Years</option>
+                </select>
+              </div>
+            </div>
+          )}
 
           <div className="form-row-2">
             <div className="field">
@@ -238,15 +413,27 @@ export function BillsScreen({
             </div>
             <div className="field">
               <label htmlFor="bill-due-date" className="field-label">
-                Due date
+                {isNeeds ? 'Month' : 'Due date'}
               </label>
-              <input
-                id="bill-due-date"
-                className="input tabular-nums"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
+              {isNeeds ? (
+                <input
+                  id="bill-due-date"
+                  className="input tabular-nums"
+                  type="month"
+                  value={needMonth}
+                  onChange={(e) => {
+                    if (e.target.value) setNeedMonth(e.target.value);
+                  }}
+                />
+              ) : (
+                <input
+                  id="bill-due-date"
+                  className="input tabular-nums"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              )}
             </div>
           </div>
 
@@ -257,28 +444,217 @@ export function BillsScreen({
           )}
 
           <button type="submit" className="btn btn-primary btn-block-mobile">
-            Add Bill
+            {isNeeds ? 'Add Need' : 'Add Bill'}
           </button>
         </form>
 
         <section className="card">
-          <div>
-            <h2 className="h3">Your Bills</h2>
-            <div className="muted">Paid from your Needs budget first</div>
+          <div className="row">
+            <div>
+              <h2 className="h3">
+                {billView === 'active'
+                  ? isNeeds
+                    ? 'Your Needs'
+                    : 'Your Bills'
+                  : billView === 'nextMonth'
+                    ? isNeeds
+                      ? 'Needs · Next Month'
+                      : 'Bills · Next Month'
+                    : billView === 'thisMonth'
+                      ? isNeeds
+                        ? 'Done Needs · This Month'
+                        : 'Paid Bills · This Month'
+                      : billView === 'lastMonth'
+                        ? isNeeds
+                          ? 'Done Needs · Last Month'
+                          : 'Paid Bills · Last Month'
+                        : isFutureView
+                          ? isNeeds
+                            ? `Needs · ${formatMonthLabel(`${selectedMonth}-01`)}`
+                            : `Bills · ${formatMonthLabel(`${selectedMonth}-01`)}`
+                          : isNeeds
+                            ? `Done Needs · ${activePaidMonthKey}`
+                            : `Paid Bills · ${activePaidMonthKey}`}
+              </h2>
+              <div className="muted tabular-nums">
+                {billView === 'active'
+                  ? isNeeds
+                    ? 'Deducted from your Needs budget when marked done'
+                    : 'Paid from your Needs budget first'
+                  : isFutureView
+                    ? `${futurePlannedItems.length} planned · ${formatMoney(futurePlannedTotalMinor, settings.currencySymbol)} total`
+                    : `${paidBillsForMonth.length} ${isNeeds ? 'done' : 'paid'} · ${formatMoney(paidMonthTotalMinor, settings.currencySymbol)} total`}
+              </div>
+            </div>
           </div>
 
-          {sorted.length === 0 ? (
-            <div className="subcard">
+          <div className="row" style={{ gap: 12 }}>
+            <div className="segmented" role="group" aria-label={isNeeds ? 'Filter needs view' : 'Filter bills view'}>
+              <button
+                type="button"
+                className={`segmented-btn ${billView === 'active' ? 'active' : ''}`}
+                aria-pressed={billView === 'active'}
+                onClick={() => setBillView('active')}
+              >
+                Active
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${billView === 'nextMonth' ? 'active' : ''}`}
+                aria-pressed={billView === 'nextMonth'}
+                onClick={() => setBillView('nextMonth')}
+              >
+                Next Month
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${billView === 'thisMonth' ? 'active' : ''}`}
+                aria-pressed={billView === 'thisMonth'}
+                onClick={() => setBillView('thisMonth')}
+              >
+                {isNeeds ? 'This Month Done' : 'This Month Paid'}
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${billView === 'lastMonth' ? 'active' : ''}`}
+                aria-pressed={billView === 'lastMonth'}
+                onClick={() => setBillView('lastMonth')}
+              >
+                {isNeeds ? 'Last Month Done' : 'Last Month Paid'}
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${billView === 'customMonth' ? 'active' : ''}`}
+                aria-pressed={billView === 'customMonth'}
+                onClick={() => setBillView('customMonth')}
+              >
+                Select Month
+              </button>
+            </div>
+
+            {billView === 'customMonth' && (
+              <div className="field" style={{ flex: '0 1 180px' }}>
+                <label htmlFor="bills-paid-month" className="skip-link">
+                  Select paid month
+                </label>
+                <input
+                  id="bills-paid-month"
+                  className="input tabular-nums"
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => {
+                    if (e.target.value) setSelectedMonth(e.target.value);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {isFutureView ? (
+            futurePlannedItems.length === 0 ? (
+              <div className="empty-state">
+                <p className="muted" style={{ margin: 0 }}>
+                  No {isNeeds ? 'needs' : 'bills'} planned for{' '}
+                  {formatMonthLabel(`${targetFutureMonthKey}-01`)}.
+                </p>
+              </div>
+            ) : (
+              <div className="stack-tight">
+                {futurePlannedItems.map((b) => (
+                  <div key={b.id} className="list-item list-item-row">
+                    <div className="list-item-main">
+                      <div className="btn-group" style={{ gap: 8 }}>
+                        <strong>{b.name}</strong>
+                        <span className="badge">{b.category}</span>
+                        <span className="badge">Upcoming</span>
+                      </div>
+                      <div className="muted tabular-nums">
+                        {isNeeds
+                          ? `For ${formatMonthLabel(b.dueDate)}`
+                          : `Due ${formatDate(b.dueDate, settings.dateFormat)}`}{' '}
+                        · {formatBillRepeat(b.repeat)}
+                      </div>
+                    </div>
+                    <div className="list-item-actions">
+                      <strong className="tabular-nums">
+                        {formatMoney(b.amountMinor, settings.currencySymbol)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-nowrap"
+                        onClick={() => onMarkPaid(b)}
+                      >
+                        {isNeeds ? 'Mark Done' : 'Mark Paid'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-nowrap"
+                        onClick={() => onDeleteBill(b.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : billView !== 'active' ? (
+            paidBillsForMonth.length === 0 ? (
+              <div className="empty-state">
+                <p className="muted" style={{ margin: 0 }}>
+                  No {isNeeds ? 'completed needs' : 'paid bills'} recorded for {activePaidMonthKey}.
+                </p>
+              </div>
+            ) : (
+              <div className="stack-tight">
+                {paidBillsForMonth.map((item) => (
+                  <div key={item.id} className="list-item list-item-row">
+                    <div className="list-item-main">
+                      <div className="btn-group" style={{ gap: 8 }}>
+                        <strong>{item.name}</strong>
+                        <span className="badge">{item.category}</span>
+                        <span className="badge badge-good">{isNeeds ? 'Done' : 'Paid'}</span>
+                      </div>
+                      <div className="muted tabular-nums">
+                        {isNeeds ? 'Done' : 'Paid'} on {formatDate(item.paidDate, settings.dateFormat)}
+                      </div>
+                    </div>
+                    <div className="list-item-actions">
+                      <strong className="tabular-nums">
+                        {formatMoney(item.amountMinor, settings.currencySymbol)}
+                      </strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <>
+              {activeBills.length === 0 ? (
+            <div className="empty-state">
               <p className="muted" style={{ margin: 0 }}>
-                No bills added yet. Add recurring rent, EMI, or utility bills on the left.
+                {scheduledRecurring.length > 0
+                  ? isNeeds
+                    ? 'All active needs are done. Recurring needs will reappear here when their next month starts.'
+                    : 'All active bills are paid. Recurring bills will reappear here 3 days before their next due date.'
+                  : isNeeds
+                    ? 'No active needs. Add groceries, household items, or planned needs on the left.'
+                    : 'No active bills. Add recurring rent, EMI, or utility bills on the left.'}
               </p>
             </div>
           ) : (
             <div className="stack-tight">
-              {sorted.map((b) => {
+              {activeBills.map((b) => {
                 const daysLeft = daysBetweenIso(today, b.dueDate);
-                const statusBadge = b.isPaid ? (
-                  <span className="badge badge-good">Paid</span>
+                const itemMonth = b.dueDate.slice(0, 7);
+                const statusBadge = isNeeds ? (
+                  itemMonth < thisMonthKey ? (
+                    <span className="badge badge-bad">Pending</span>
+                  ) : itemMonth === thisMonthKey ? (
+                    <span className="badge badge-warn">This Month</span>
+                  ) : (
+                    <span className="badge">Upcoming</span>
+                  )
                 ) : daysLeft <= 0 ? (
                   <span className="badge badge-bad">Due today</span>
                 ) : daysLeft <= 3 ? (
@@ -296,7 +672,10 @@ export function BillsScreen({
                         {statusBadge}
                       </div>
                       <div className="muted tabular-nums">
-                        Due {formatDate(b.dueDate, settings.dateFormat)} · {b.repeat}
+                        {isNeeds
+                          ? `For ${formatMonthLabel(b.dueDate)}`
+                          : `Due ${formatDate(b.dueDate, settings.dateFormat)}`}{' '}
+                        · {formatBillRepeat(b.repeat)}
                       </div>
                     </div>
                     <div className="list-item-actions">
@@ -305,27 +684,11 @@ export function BillsScreen({
                       </strong>
                       <button
                         type="button"
-                        className="btn btn-nowrap"
-                        onClick={() =>
-                          onSplitBill({
-                            title: b.name,
-                            totalAmountMinor: b.amountMinor,
-                            sourceType: 'Bill',
-                            sourceId: b.id,
-                          })
-                        }
+                        className="btn btn-secondary btn-nowrap"
+                        onClick={() => onMarkPaid(b)}
                       >
-                        Split
+                        {isNeeds ? 'Mark Done' : 'Mark Paid'}
                       </button>
-                      {!b.isPaid && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-nowrap"
-                          onClick={() => onMarkPaid(b)}
-                        >
-                          Mark Paid
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="btn btn-danger-outline btn-nowrap"
@@ -338,6 +701,54 @@ export function BillsScreen({
                 );
               })}
             </div>
+          )}
+
+          {scheduledRecurring.length > 0 && (
+            <div className="stack-tight">
+              <button
+                type="button"
+                className="btn"
+                aria-expanded={showScheduled}
+                onClick={() => setShowScheduled((s) => !s)}
+              >
+                {showScheduled
+                  ? `Hide scheduled recurring (${scheduledRecurring.length})`
+                  : `Show scheduled recurring (${scheduledRecurring.length})`}
+              </button>
+
+              {showScheduled &&
+                scheduledRecurring.map((b) => (
+                  <div key={b.id} className="list-item list-item-row">
+                    <div className="list-item-main">
+                      <div className="btn-group" style={{ gap: 8 }}>
+                        <strong>{b.name}</strong>
+                        <span className="badge">{b.category}</span>
+                        <span className="badge badge-good">{isNeeds ? 'Done' : 'Paid'} · Next reminder</span>
+                      </div>
+                      <div className="muted tabular-nums">
+                        {isNeeds
+                          ? `Next: ${formatMonthLabel(b.dueDate)}`
+                          : `Next due ${formatDate(b.dueDate, settings.dateFormat)}`}{' '}
+                        · {formatBillRepeat(b.repeat)}
+                      </div>
+                    </div>
+                    <div className="list-item-actions">
+                      <strong className="tabular-nums">
+                        {formatMoney(b.amountMinor, settings.currencySymbol)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-nowrap"
+                        onClick={() => onDeleteBill(b.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+            </>
           )}
         </section>
       </div>

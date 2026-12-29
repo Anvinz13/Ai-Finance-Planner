@@ -1,4 +1,4 @@
-import { CloseIcon } from './Icons';
+import { AlertIcon, CheckIcon, CloseIcon } from './Icons';
 
 export interface ToastMessage {
   id: string;
@@ -22,7 +22,20 @@ export function ToastHost({ toasts, onDismiss }: Props) {
           className={`toast toast-${toast.tone}`}
           role={toast.tone === 'bad' ? 'alert' : 'status'}
         >
-          <span>{toast.text}</span>
+          <span className="cmd-option-main">
+            {toast.tone === 'good' ? (
+              <CheckIcon size={18} style={{ color: 'var(--success)', flexShrink: 0 }} />
+            ) : (
+              <AlertIcon
+                size={18}
+                style={{
+                  color: toast.tone === 'bad' ? 'var(--error)' : 'var(--secondary)',
+                  flexShrink: 0,
+                }}
+              />
+            )}
+            <span>{toast.text}</span>
+          </span>
           <button
             type="button"
             className="btn btn-icon"

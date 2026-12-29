@@ -65,6 +65,30 @@ static void EnsureSchemaUpToDate(AppDbContext db)
             }
         }
 
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "PRAGMA table_info(Bills);";
+            var hasKind = false;
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (string.Equals(reader.GetString(1), "Kind", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasKind = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasKind)
+            {
+                using var alter = conn.CreateCommand();
+                alter.CommandText = "ALTER TABLE Bills ADD COLUMN Kind TEXT NOT NULL DEFAULT 'Bill';";
+                alter.ExecuteNonQuery();
+            }
+        }
+
         var createSql = """
             CREATE TABLE IF NOT EXISTS FoodMenuItems (
                 Id TEXT NOT NULL CONSTRAINT PK_FoodMenuItems PRIMARY KEY,
@@ -127,6 +151,19 @@ static void EnsureSchemaUpToDate(AppDbContext db)
                 IsDeleted INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_ExpenseSplits_SplitDate_UpdatedAtUtc ON ExpenseSplits (SplitDate, UpdatedAtUtc);
+
+            CREATE TABLE IF NOT EXISTS SpendTemplates (
+                Id TEXT NOT NULL CONSTRAINT PK_SpendTemplates PRIMARY KEY,
+                Name TEXT NOT NULL,
+                AmountMinor INTEGER NOT NULL,
+                Bucket TEXT NOT NULL,
+                Category TEXT NOT NULL,
+                Note TEXT NULL,
+                UsageCount INTEGER NOT NULL DEFAULT 0,
+                UpdatedAtUtc TEXT NOT NULL,
+                IsDeleted INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_SpendTemplates_UpdatedAtUtc ON SpendTemplates (UpdatedAtUtc);
             """;
 
         using var createCmd = conn.CreateCommand();

@@ -1,10 +1,17 @@
 import { useState } from 'react';
-import { formatDate, formatMoney, parseMajorToMinor, todayIso } from '../domain/finance';
+import { CloseIcon } from '../components/Icons';
+import {
+  addDaysIso,
+  formatDate,
+  formatMoney,
+  parseMajorToMinor,
+  todayIso,
+} from '../domain/finance';
 import type {
   PaydayCycle,
   SpendBucket,
   SpendEntry,
-  SplitSourceType,
+  SpendTemplate,
   UserSettings,
 } from '../types/models';
 
@@ -22,6 +29,7 @@ interface Props {
   settings: UserSettings;
   activeCycle: PaydayCycle | null;
   spends: SpendEntry[];
+  spendTemplates: SpendTemplate[];
   onAddSpend: (entry: {
     amountMinor: number;
     bucket: SpendBucket;
@@ -31,25 +39,31 @@ interface Props {
     petrolOdometerKm?: number | null;
   }) => void;
   onDeleteSpend: (id: string) => void;
+  onUseTemplate: (template: SpendTemplate) => void;
+  onSaveTemplate: (template: {
+    name: string;
+    amountMinor: number;
+    bucket: SpendBucket;
+    category: string;
+    note: string | null;
+  }) => void;
+  onDeleteTemplate: (id: string) => void;
   onOpenPaydayWizard: () => void;
   onOpenPetrolScreen: () => void;
-  onSplitSpend: (prefill: {
-    title: string;
-    totalAmountMinor: number;
-    sourceType: SplitSourceType;
-    sourceId: string;
-  }) => void;
 }
 
 export function SpendLogScreen({
   settings,
   activeCycle,
   spends,
+  spendTemplates,
   onAddSpend,
   onDeleteSpend,
+  onUseTemplate,
+  onSaveTemplate,
+  onDeleteTemplate,
   onOpenPaydayWizard,
   onOpenPetrolScreen,
-  onSplitSpend,
 }: Props) {
   const [selectedCat, setSelectedCat] = useState(QUICK_CATEGORIES[0]);
   const [amountText, setAmountText] = useState('');
@@ -57,14 +71,52 @@ export function SpendLogScreen({
   const [petrolLitersText, setPetrolLitersText] = useState('');
   const [petrolOdoText, setPetrolOdoText] = useState('');
   const [error, setError] = useState('');
+  const [showTemplateForm, setShowTemplateForm] = useState(false);
+  const [tplName, setTplName] = useState('');
+  const [tplError, setTplError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [bucketFilter, setBucketFilter] = useState<'All' | SpendBucket>('All');
+  const [datePreset, setDatePreset] = useState<'today' | 'yesterday' | 'custom'>('today');
+  const [customDate, setCustomDate] = useState(() => todayIso());
   const [visibleCount, setVisibleCount] = useState(20);
+
+  const today = todayIso();
+  const yesterday = addDaysIso(today, -1);
+  const activeDate =
+    datePreset === 'today' ? today : datePreset === 'yesterday' ? yesterday : customDate;
+  const activeDateLabel =
+    datePreset === 'today'
+      ? 'Today'
+      : datePreset === 'yesterday'
+        ? 'Yesterday'
+        : formatDate(activeDate, settings.dateFormat);
 
   const isPaydayBlocked =
     activeCycle !== null && !activeCycle.wizardCompleted && !activeCycle.wizardSkipped;
 
   const isPetrol = selectedCat.label === 'Petrol';
+  const sortedTemplates = [...spendTemplates].sort(
+    (a, b) => b.usageCount - a.usageCount || a.name.localeCompare(b.name),
+  );
+
+  const handleSaveNewTemplate = () => {
+    const amountMinor = parseMajorToMinor(amountText);
+    const resolvedName = tplName.trim() || note.trim() || selectedCat.label;
+    if (amountMinor <= 0) {
+      setTplError('Enter an amount above 0 in the form first.');
+      return;
+    }
+    setTplError('');
+    onSaveTemplate({
+      name: resolvedName,
+      amountMinor,
+      bucket: selectedCat.bucket,
+      category: selectedCat.label,
+      note: note.trim() || null,
+    });
+    setTplName('');
+    setShowTemplateForm(false);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,8 +154,13 @@ export function SpendLogScreen({
   };
 
   const sortedSpends = [...spends].sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
+  const dateSpends = sortedSpends.filter((s) => s.spendDate === activeDate);
+  const dayTotalMinor = dateSpends.reduce(
+    (sum, s) => sum + (s.isNoSpend ? 0 : s.amountMinor),
+    0,
+  );
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredSpends = sortedSpends.filter((s) => {
+  const filteredSpends = dateSpends.filter((s) => {
     if (bucketFilter !== 'All' && s.bucket !== bucketFilter) return false;
     if (!normalizedQuery) return true;
     return (
@@ -241,9 +298,72 @@ export function SpendLogScreen({
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary btn-block-mobile">
-            Save {selectedCat.label} Spend
-          </button>
+          <div className="btn-group">
+            <button type="submit" className="btn btn-primary btn-block-mobile">
+              Save {selectedCat.label} Spend
+            </button>
+            <button
+              type="button"
+              className="btn btn-block-mobile"
+              onClick={() => {
+                setTplError('');
+                setShowTemplateForm((v) => !v);
+              }}
+            >
+              {showTemplateForm ? 'Cancel Template' : 'Save as 1-Tap Template'}
+            </button>
+          </div>
+
+          {showTemplateForm && (
+            <div className="subcard stack-tight">
+              <div className="field">
+                <label htmlFor="tpl-name" className="field-label">
+                  Template Name (uses current category &amp; amount)
+                </label>
+                <input
+                  id="tpl-name"
+                  className="input"
+                  type="text"
+                  placeholder={`e.g. Morning ${selectedCat.label}`}
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                />
+              </div>
+              {tplError && <div className="error-text">{tplError}</div>}
+              <div>
+                <button type="button" className="btn btn-sm btn-primary" onClick={handleSaveNewTemplate}>
+                  Create Quick-Add Template
+                </button>
+              </div>
+            </div>
+          )}
+
+          {sortedTemplates.length > 0 && (
+            <div className="stack-tight" style={{ marginTop: '0.5rem' }}>
+              <div className="field-label">1-Tap Quick-Add Templates</div>
+              <div className="chip-grid">
+                {sortedTemplates.map((tpl) => (
+                  <div key={tpl.id} className="btn-group" style={{ gap: '0.25rem' }}>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => onUseTemplate(tpl)}
+                    >
+                      + {tpl.name} · {formatMoney(tpl.amountMinor, settings.currencySymbol)}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost-danger"
+                      aria-label={`Delete ${tpl.name} template`}
+                      onClick={() => onDeleteTemplate(tpl.id)}
+                    >
+                      <CloseIcon width={12} height={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
       )}
 
@@ -251,16 +371,79 @@ export function SpendLogScreen({
         <div className="row">
           <div>
             <h2 id="recent-spends-heading" className="h3">
-              Recent Spends
+              {datePreset === 'today'
+                ? "Today's Spends"
+                : datePreset === 'yesterday'
+                  ? "Yesterday's Spends"
+                  : `Spends on ${activeDateLabel}`}
             </h2>
             <div className="muted tabular-nums">
-              {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'}
-              {todayIso() === recentSpends[0]?.spendDate ? ' · Today' : ''}
+              {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'} ·{' '}
+              {activeDateLabel} · {formatMoney(dayTotalMinor, settings.currencySymbol)} spent
             </div>
           </div>
         </div>
 
-        {spends.length > 0 && (
+        <div className="row" style={{ gap: 12 }}>
+          <div className="segmented" role="group" aria-label="Select spend log date">
+            <button
+              type="button"
+              className={`segmented-btn ${datePreset === 'today' ? 'active' : ''}`}
+              aria-pressed={datePreset === 'today'}
+              onClick={() => {
+                setDatePreset('today');
+                setVisibleCount(20);
+              }}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${datePreset === 'yesterday' ? 'active' : ''}`}
+              aria-pressed={datePreset === 'yesterday'}
+              onClick={() => {
+                setDatePreset('yesterday');
+                setVisibleCount(20);
+              }}
+            >
+              Yesterday
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${datePreset === 'custom' ? 'active' : ''}`}
+              aria-pressed={datePreset === 'custom'}
+              onClick={() => {
+                setDatePreset('custom');
+                setVisibleCount(20);
+              }}
+            >
+              Select date
+            </button>
+          </div>
+
+          {datePreset === 'custom' && (
+            <div className="field" style={{ flex: '0 1 190px' }}>
+              <label htmlFor="spend-date-filter" className="skip-link">
+                Select date
+              </label>
+              <input
+                id="spend-date-filter"
+                className="input tabular-nums"
+                type="date"
+                max={today}
+                value={customDate}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setCustomDate(e.target.value);
+                    setVisibleCount(20);
+                  }
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {dateSpends.length > 0 && (
           <div className="filter-bar">
             <div className="field" style={{ flex: '1 1 220px' }}>
               <label htmlFor="spend-search" className="field-label">
@@ -298,27 +481,56 @@ export function SpendLogScreen({
           </div>
         )}
 
+        {hasActiveFilters && (
+          <div className="filter-chips" aria-label="Active filters">
+            {bucketFilter !== 'All' && (
+              <button
+                type="button"
+                className="filter-chip-btn"
+                onClick={() => {
+                  setBucketFilter('All');
+                  setVisibleCount(20);
+                }}
+              >
+                <span>Bucket: {bucketFilter}</span>
+                <CloseIcon size={14} />
+              </button>
+            )}
+            {normalizedQuery.length > 0 && (
+              <button
+                type="button"
+                className="filter-chip-btn"
+                onClick={() => {
+                  setSearchQuery('');
+                  setVisibleCount(20);
+                }}
+              >
+                <span>Search: &ldquo;{searchQuery.trim()}&rdquo;</span>
+                <CloseIcon size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
         {recentSpends.length === 0 ? (
-          <div className="subcard">
+          <div className="empty-state">
             <p className="muted" style={{ margin: 0 }}>
-              {spends.length === 0
-                ? 'No spends logged yet. Add your first expense using the form.'
+              {dateSpends.length === 0
+                ? `No spends logged for ${activeDateLabel}.`
                 : 'No spends match your current search or bucket filter.'}
             </p>
             {hasActiveFilters && (
-              <div>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setBucketFilter('All');
-                    setVisibleCount(20);
-                  }}
-                >
-                  Clear filters
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setSearchQuery('');
+                  setBucketFilter('All');
+                  setVisibleCount(20);
+                }}
+              >
+                Clear filters
+              </button>
             )}
           </div>
         ) : (
@@ -341,22 +553,6 @@ export function SpendLogScreen({
                   <strong className="tabular-nums">
                     {s.isNoSpend ? '₹0' : formatMoney(s.amountMinor, settings.currencySymbol)}
                   </strong>
-                  {!s.isNoSpend && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        onSplitSpend({
-                          title: s.note ? `${s.category}: ${s.note}` : s.category,
-                          totalAmountMinor: s.amountMinor,
-                          sourceType: 'Spend',
-                          sourceId: s.id,
-                        })
-                      }
-                    >
-                      Split
-                    </button>
-                  )}
                   <button
                     type="button"
                     className="btn btn-danger-outline"

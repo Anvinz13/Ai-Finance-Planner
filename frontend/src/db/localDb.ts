@@ -9,13 +9,14 @@ import type {
   PetrolExpense,
   SavingGoal,
   SpendEntry,
+  SpendTemplate,
   SyncEntityType,
   SyncOutboxItem,
   UserSettings,
 } from '../types/models';
 
 const DB_NAME = 'ai-finance-planner-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORES = [
   'settings',
@@ -28,6 +29,7 @@ const STORES = [
   'foodBills',
   'petrolExpenses',
   'expenseSplits',
+  'spendTemplates',
   'syncOutbox',
   'syncMeta',
 ] as const;
@@ -256,6 +258,7 @@ export interface LocalSnapshot {
   foodBills: FoodBill[];
   petrolExpenses: PetrolExpense[];
   expenseSplits: ExpenseSplit[];
+  spendTemplates: SpendTemplate[];
 }
 
 async function ensureDefaultFoodMenu(): Promise<void> {
@@ -290,6 +293,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     foodBills,
     petrolExpenses,
     expenseSplits,
+    spendTemplates,
   ] = await Promise.all([
     getSettings(),
     getAllActive<PaydayCycle>('paydayCycles'),
@@ -301,6 +305,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     getAllActive<FoodBill>('foodBills'),
     getAllActive<PetrolExpense>('petrolExpenses'),
     getAllActive<ExpenseSplit>('expenseSplits'),
+    getAllActive<SpendTemplate>('spendTemplates'),
   ]);
 
   return {
@@ -314,6 +319,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     foodBills,
     petrolExpenses,
     expenseSplits,
+    spendTemplates,
   };
 }
 

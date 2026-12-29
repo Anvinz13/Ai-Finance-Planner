@@ -19,12 +19,45 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
   );
   const selected = months[selectedIdx] ?? months[months.length - 1];
 
+  const totalIncomeMinor = months.reduce((sum, m) => sum + m.incomeMinor, 0);
+  const totalSpentMinor = months.reduce((sum, m) => sum + m.spentMinor, 0);
+  const totalSavedMinor = months.reduce((sum, m) => sum + m.savedMinor, 0);
+  const savingsRatePct =
+    totalIncomeMinor > 0 ? Math.round((totalSavedMinor / totalIncomeMinor) * 100) : 0;
+
   const chartTop = 14;
   const chartBottom = 134;
   const chartHeight = chartBottom - chartTop;
 
   return (
     <div className="stack-lg">
+      <section aria-label="6-month summary metrics" className="kpi-grid">
+        <article className="kpi-card">
+          <span className="kpi-label">6-Month Income</span>
+          <div className="kpi-value">{formatMoney(totalIncomeMinor, settings.currencySymbol)}</div>
+          <div className="kpi-meta">Total across last 6 months</div>
+        </article>
+        <article className="kpi-card">
+          <span className="kpi-label">6-Month Spent</span>
+          <div className="kpi-value">{formatMoney(totalSpentMinor, settings.currencySymbol)}</div>
+          <div className="kpi-meta">Needs + Wants combined</div>
+        </article>
+        <article className="kpi-card">
+          <span className="kpi-label">6-Month Saved</span>
+          <div className="kpi-value" style={{ color: totalSavedMinor >= 0 ? 'var(--success)' : 'var(--error)' }}>
+            {formatMoney(totalSavedMinor, settings.currencySymbol)}
+          </div>
+          <div className="kpi-meta">{totalSavedMinor >= 0 ? '↑ Net positive' : '↓ Net deficit'}</div>
+        </article>
+        <article className="kpi-card">
+          <span className="kpi-label">Savings Rate</span>
+          <div className="kpi-value tabular-nums">{savingsRatePct}%</div>
+          <div className="kpi-meta">
+            {savingsRatePct >= 20 ? '✓ Strong savings pace' : 'Target 20%+ of income'}
+          </div>
+        </article>
+      </section>
+
       <section className="card">
         <div className="row">
           <div>
@@ -56,6 +89,21 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
 
         {viewMode === 'chart' ? (
           <>
+            <div className="legend-row">
+              <span className="legend-item">
+                <span className="legend-swatch" style={{ background: 'var(--primary)' }} />
+                Income
+              </span>
+              <span className="legend-item">
+                <span className="legend-swatch" style={{ background: 'var(--accent)' }} />
+                Spent
+              </span>
+              <span className="legend-item">
+                <span className="legend-swatch" style={{ background: 'var(--secondary)' }} />
+                Saved
+              </span>
+            </div>
+
             <div style={{ minHeight: 260 }}>
               <svg
                 viewBox="0 0 420 164"
@@ -178,21 +226,6 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                 </span>
               </div>
             )}
-
-            <div className="legend-row">
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: 'var(--primary)' }} />
-                Income
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: 'var(--accent)' }} />
-                Spent
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: 'var(--secondary)' }} />
-                Saved
-              </span>
-            </div>
           </>
         ) : (
           <div className="table-frame">

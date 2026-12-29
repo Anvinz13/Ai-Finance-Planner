@@ -6,10 +6,7 @@ import {
   getDueBillAlerts,
   getEffectiveTodayLimit,
   getFoodBudgetStatus,
-  getLastMonthUnpaidSplits,
-  getParticipantRemainingMinor,
   getPetrolSummary,
-  parseSplitParticipants,
   todayIso,
 } from '../domain/finance';
 import type {
@@ -19,6 +16,7 @@ import type {
   PaydayCycle,
   PetrolExpense,
   SpendEntry,
+  SpendTemplate,
   UserSettings,
 } from '../types/models';
 
@@ -30,11 +28,12 @@ interface Props {
   overrides: DailyLimitOverride[];
   petrolExpenses: PetrolExpense[];
   expenseSplits: ExpenseSplit[];
+  spendTemplates: SpendTemplate[];
   paydayDraftStep: number | null;
   onGoSpend: () => void;
   onGoFood: () => void;
   onGoPetrol: () => void;
-  onGoSplit: () => void;
+  onUseTemplate: (template: SpendTemplate) => void;
   onLogNoSpend: () => void;
   onStartPaydayWizard: () => void;
   onDiscardPaydayDraft: () => void;
@@ -48,12 +47,12 @@ export function HomeScreen({
   bills,
   overrides,
   petrolExpenses,
-  expenseSplits,
+  spendTemplates,
   paydayDraftStep,
   onGoSpend,
   onGoFood,
   onGoPetrol,
-  onGoSplit,
+  onUseTemplate,
   onLogNoSpend,
   onStartPaydayWizard,
   onDiscardPaydayDraft,
@@ -65,14 +64,9 @@ export function HomeScreen({
     getEffectiveTodayLimit(today, cycle, spends, settings, overrides);
   const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
   const petrolSummary = getPetrolSummary(petrolExpenses, cycle, today);
-  const pendingSplitMinor = expenseSplits.reduce((sum, sp) => {
-    const unpaid = parseSplitParticipants(sp.participantsJson).filter(
-      (p) => !p.isSelf && getParticipantRemainingMinor(p) > 0,
-    );
-    return sum + unpaid.reduce((acc, p) => acc + getParticipantRemainingMinor(p), 0);
-  }, 0);
-  const lastMonthUnpaid = getLastMonthUnpaidSplits(expenseSplits, today);
-  const lastMonthUnpaidMinor = lastMonthUnpaid.reduce((sum, item) => sum + item.remainingMinor, 0);
+  const topTemplates = [...spendTemplates]
+    .sort((a, b) => b.usageCount - a.usageCount || a.name.localeCompare(b.name))
+    .slice(0, 6);
 
   const remainingToday = effectiveMinor - spentTodayMinor;
   const streak = calculateLoggingStreak(spends, today);
@@ -118,18 +112,6 @@ export function HomeScreen({
         </div>
       )}
 
-      {lastMonthUnpaid.length > 0 && (
-        <div className="banner banner-warn" role="status">
-          <span>
-            Last month&apos;s unpaid splits: {lastMonthUnpaid.length} pending (
-            {formatMoney(lastMonthUnpaidMinor, settings.currencySymbol)})
-          </span>
-          <button type="button" className="btn btn-nowrap" onClick={onGoSplit}>
-            Settle splits
-          </button>
-        </div>
-      )}
-
       {/* Hero answer: What can I spend today? */}
       <section className="card card-hero" aria-labelledby="hero-heading">
         <div className="row">
@@ -141,7 +123,7 @@ export function HomeScreen({
           </div>
           <div className="btn-group">
             <span className={`badge ${remainingToday < 0 ? 'badge-bad' : 'badge-good'}`}>
-              {remainingToday < 0 ? 'Over daily limit' : 'On track'}
+              {remainingToday < 0 ? '↓ Over daily limit' : '✓ On track'}
             </span>
             <span className="badge badge-accent tabular-nums">{streak} day streak</span>
           </div>
@@ -172,6 +154,32 @@ export function HomeScreen({
           )}
         </div>
       </section>
+
+      {topTemplates.length > 0 && (
+        <section className="card" aria-label="1-Tap Quick Add">
+          <div className="row" style={{ marginBottom: '0.5rem' }}>
+            <div>
+              <h2 className="h3" style={{ margin: 0 }}>1-Tap Quick Add</h2>
+              <div className="muted">Tap a saved template to log it for today</div>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={onGoSpend}>
+              Manage
+            </button>
+          </div>
+          <div className="chip-grid">
+            {topTemplates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className="chip"
+                onClick={() => onUseTemplate(tpl)}
+              >
+                + {tpl.name} · {formatMoney(tpl.amountMinor, settings.currencySymbol)}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 4-column KPI Strip */}
       <section aria-label="Budget summary metrics" className="kpi-grid">
@@ -239,21 +247,6 @@ export function HomeScreen({
 
         <article className="kpi-card">
           <div className="row">
-            <span className="kpi-label">Google Split</span>
-            <span className={`badge ${pendingSplitMinor > 0 ? 'badge-warn' : 'badge-good'}`}>
-              {pendingSplitMinor > 0 ? 'Pending' : 'Settled'}
-            </span>
-          </div>
-          <div className="kpi-value">
-            {formatMoney(pendingSplitMinor, settings.currencySymbol)}
-          </div>
-          <div className="kpi-meta">
-            {pendingSplitMinor > 0 ? 'Waiting to be collected' : 'All shared splits settled'}
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div className="row">
             <span className="kpi-label">Upcoming Bills</span>
             <span className={`badge ${dueToday.length > 0 ? 'badge-bad' : dueSoon.length > 0 ? 'badge-warn' : 'badge-good'}`}>
               {dueToday.length > 0
@@ -268,10 +261,10 @@ export function HomeScreen({
         </article>
       </section>
 
-      {/* Secondary Panels */}
-      <div className="dashboard-split">
+      {/* Secondary Panels (12-col analytical grid) */}
+      <div className="dashboard-analytics-grid">
         {cycle ? (
-          <section className="card">
+          <section className="card col-span-8">
             <div className="row">
               <div>
                 <h2 className="h3">Payday Plan</h2>
@@ -326,7 +319,7 @@ export function HomeScreen({
             )}
           </section>
         ) : (
-          <section className="card">
+          <section className="card col-span-8">
             <h2 className="h3">
               {paydayDraftStep !== null ? 'Resume your Payday Plan' : 'Set up your Payday Plan'}
             </h2>
@@ -348,10 +341,10 @@ export function HomeScreen({
           </section>
         )}
 
-        <section className="card">
+        <section className="card col-span-4">
           <h2 className="h3">Quick Trackers</h2>
           <p className="muted" style={{ margin: 0 }}>
-            Jump straight to specialized budgets, fuel logs, or shared expense splits.
+            Jump straight to specialized budgets or fuel logs.
           </p>
           <div className="stack-tight">
             <div className="list-item list-item-row">
@@ -374,15 +367,6 @@ export function HomeScreen({
               </div>
               <button type="button" className="btn btn-nowrap" onClick={onGoPetrol}>
                 Open Petrol
-              </button>
-            </div>
-            <div className="list-item list-item-row">
-              <div className="list-item-main">
-                <strong>Google Split</strong>
-                <span className="muted">Split bills &amp; track UPI settlements</span>
-              </div>
-              <button type="button" className="btn btn-nowrap" onClick={onGoSplit}>
-                Open Split
               </button>
             </div>
           </div>

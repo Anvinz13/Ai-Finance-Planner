@@ -18,6 +18,16 @@ interface Props {
     targetDate: string;
     linkedToSavingsShare: boolean;
   }) => void;
+  onUpdateGoal: (
+    goal: SavingGoal,
+    updates: {
+      name: string;
+      targetAmountMinor: number;
+      savedAmountMinor: number;
+      targetDate: string;
+      linkedToSavingsShare: boolean;
+    },
+  ) => void;
   onAddProgress: (goal: SavingGoal, addMinor: number) => void;
   onDeleteGoal: (id: string) => void;
 }
@@ -27,6 +37,7 @@ export function GoalsScreen({
   activeCycle,
   goals,
   onAddGoal,
+  onUpdateGoal,
   onAddProgress,
   onDeleteGoal,
 }: Props) {
@@ -38,6 +49,13 @@ export function GoalsScreen({
   const [addingGoalId, setAddingGoalId] = useState<string | null>(null);
   const [addAmountText, setAddAmountText] = useState('500');
   const [addError, setAddError] = useState('');
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editTargetText, setEditTargetText] = useState('');
+  const [editSavedText, setEditSavedText] = useState('');
+  const [editDate, setEditDate] = useState(todayIso());
+  const [editLinked, setEditLinked] = useState(true);
+  const [editError, setEditError] = useState('');
 
   const savingsPct = activeCycle?.savingsPercent ?? settings.savingsPercent;
 
@@ -210,7 +228,124 @@ export function GoalsScreen({
                     </span>
                   </div>
 
-                  {addingGoalId === g.id ? (
+                  {editingGoalId === g.id ? (
+                    <form
+                      className="subcard"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const nextTarget = parseMajorToMinor(editTargetText);
+                        const nextSaved = parseMajorToMinor(editSavedText);
+                        if (!editName.trim() || nextTarget <= 0) {
+                          setEditError('Enter a goal name and total budget greater than 0.');
+                          return;
+                        }
+                        if (editSavedText.trim() !== '' && nextSaved < 0) {
+                          setEditError('Saved amount cannot be negative.');
+                          return;
+                        }
+                        setEditError('');
+                        onUpdateGoal(g, {
+                          name: editName.trim(),
+                          targetAmountMinor: nextTarget,
+                          savedAmountMinor: editSavedText.trim() === '' ? 0 : nextSaved,
+                          targetDate: editDate,
+                          linkedToSavingsShare: editLinked,
+                        });
+                        setEditingGoalId(null);
+                      }}
+                    >
+                      <div className="field">
+                        <label htmlFor={`goal-edit-name-${g.id}`} className="field-label">
+                          Goal name
+                        </label>
+                        <input
+                          id={`goal-edit-name-${g.id}`}
+                          className="input"
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-row-2">
+                        <div className="field">
+                          <label htmlFor={`goal-edit-target-${g.id}`} className="field-label">
+                            Total budget ({settings.currencySymbol})
+                          </label>
+                          <input
+                            id={`goal-edit-target-${g.id}`}
+                            className="input tabular-nums"
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0.01"
+                            value={editTargetText}
+                            onChange={(e) => setEditTargetText(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="field">
+                          <label htmlFor={`goal-edit-saved-${g.id}`} className="field-label">
+                            Saved so far ({settings.currencySymbol})
+                          </label>
+                          <input
+                            id={`goal-edit-saved-${g.id}`}
+                            className="input tabular-nums"
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0"
+                            value={editSavedText}
+                            onChange={(e) => setEditSavedText(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor={`goal-edit-date-${g.id}`} className="field-label">
+                          Target date
+                        </label>
+                        <input
+                          id={`goal-edit-date-${g.id}`}
+                          className="input tabular-nums"
+                          type="date"
+                          value={editDate}
+                          onChange={(e) => setEditDate(e.target.value)}
+                        />
+                      </div>
+
+                      <label className="checkbox-row">
+                        <input
+                          type="checkbox"
+                          checked={editLinked}
+                          onChange={(e) => setEditLinked(e.target.checked)}
+                        />
+                        <span>Link to {savingsPct}% monthly savings share</span>
+                      </label>
+
+                      {editError && (
+                        <div className="banner banner-bad" role="alert">
+                          {editError}
+                        </div>
+                      )}
+
+                      <div className="btn-group">
+                        <button type="submit" className="btn btn-primary">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setEditingGoalId(null);
+                            setEditError('');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : addingGoalId === g.id ? (
                     <form
                       className="subcard"
                       onSubmit={(e) => {
@@ -268,12 +403,29 @@ export function GoalsScreen({
                         type="button"
                         className="btn btn-primary"
                         onClick={() => {
+                          setEditingGoalId(null);
                           setAddingGoalId(g.id);
                           setAddAmountText('500');
                           setAddError('');
                         }}
                       >
                         + Add Savings
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setAddingGoalId(null);
+                          setEditingGoalId(g.id);
+                          setEditName(g.name);
+                          setEditTargetText((g.targetAmountMinor / 100).toString());
+                          setEditSavedText((g.savedAmountMinor / 100).toString());
+                          setEditDate(g.targetDate);
+                          setEditLinked(g.linkedToSavingsShare);
+                          setEditError('');
+                        }}
+                      >
+                        Edit
                       </button>
                       <button
                         type="button"

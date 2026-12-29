@@ -181,14 +181,37 @@ export function calculateLoggingStreak(spends: SpendEntry[], today = todayIso())
   return streak;
 }
 
+function addMonthsIso(isoDate: string, monthsToAdd: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const targetMonthIndex = m - 1 + monthsToAdd;
+  const targetYear = y + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const maxDay = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+  const dt = new Date(targetYear, normalizedMonth, Math.min(d, maxDay));
+  return toIsoDate(dt);
+}
+
 export function getNextBillDueDate(currentDueDate: string, repeat: BillRepeat): string {
   if (repeat === 'Weekly') return addDaysIso(currentDueDate, 7);
-  if (repeat === 'Monthly') {
-    const [y, m, d] = currentDueDate.split('-').map(Number);
-    const dt = new Date(y, m, d);
-    return toIsoDate(dt);
+  if (repeat === 'Monthly') return addMonthsIso(currentDueDate, 1);
+
+  const match = /^Every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/i.exec(
+    repeat.trim(),
+  );
+  if (match) {
+    const count = Math.max(1, Number.parseInt(match[1], 10));
+    const unit = match[2].toLowerCase();
+    if (unit.startsWith('day')) return addDaysIso(currentDueDate, count);
+    if (unit.startsWith('week')) return addDaysIso(currentDueDate, count * 7);
+    if (unit.startsWith('month')) return addMonthsIso(currentDueDate, count);
+    if (unit.startsWith('year')) return addMonthsIso(currentDueDate, count * 12);
   }
+
   return currentDueDate;
+}
+
+export function formatBillRepeat(repeat: BillRepeat): string {
+  return repeat === 'None' ? 'One-time' : repeat;
 }
 
 export function getDueBillAlerts(bills: Bill[], today = todayIso()): { dueToday: Bill[]; dueSoon: Bill[] } {
@@ -417,6 +440,12 @@ export function formatGoogleSplitSummary(split: ExpenseSplit, currencySymbol: st
 export function getPreviousMonthKey(today = todayIso()): string {
   const [y, m] = today.split('-').map(Number);
   const dt = new Date(y, m - 2, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getNextMonthKey(today = todayIso()): string {
+  const [y, m] = today.split('-').map(Number);
+  const dt = new Date(y, m, 1);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 

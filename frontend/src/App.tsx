@@ -1,19 +1,27 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppLogo } from './components/AppLogo';
+import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import {
   BillsIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CloseIcon,
   CoachIcon,
   FoodIcon,
   GoalsIcon,
   HomeIcon,
   MenuIcon,
+  MonitorIcon,
+  MoonIcon,
+  NeedsIcon,
   PetrolIcon,
   ReportIcon,
+  SearchIcon,
   SettingsIcon,
   SpendIcon,
   SplitIcon,
+  SunIcon,
 } from './components/Icons';
 import { ToastHost, type ToastMessage } from './components/ToastHost';
 import {
@@ -67,6 +75,7 @@ const SettingsScreen = lazy(() =>
 import type {
   Bill,
   BillCategory,
+  BillKind,
   BillRepeat,
   DailyLimitOverride,
   ExpenseSplit,
@@ -79,6 +88,7 @@ import type {
   SavingGoal,
   SpendBucket,
   SpendEntry,
+  SpendTemplate,
   SplitMode,
   SplitParticipant,
   SplitSourceType,
@@ -91,6 +101,7 @@ type Screen =
   | 'spend'
   | 'petrol'
   | 'bills'
+  | 'needs'
   | 'split'
   | 'goals'
   | 'coach'
@@ -104,6 +115,7 @@ const VALID_SCREENS = new Set<Screen>([
   'spend',
   'petrol',
   'bills',
+  'needs',
   'split',
   'goals',
   'coach',
@@ -117,23 +129,39 @@ function parseScreenFromHash(): Screen {
   return VALID_SCREENS.has(raw) ? raw : 'home';
 }
 
-function getInitialTheme(): 'light' | 'dark' {
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+function getInitialThemeMode(): ThemeMode {
   try {
     const saved = localStorage.getItem('afp-theme');
-    if (saved === 'light' || saved === 'dark') return saved;
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
   } catch {
     // Ignore storage access errors
   }
+  return 'system';
+}
+
+function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
+  if (mode === 'light' || mode === 'dark') return mode;
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
     return 'dark';
   }
   return 'light';
 }
 
+function getInitialSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem('afp-sidebar-collapsed') === 'true';
+  } catch {
+    return false;
+  }
+}
+
 const SCREEN_ICONS: Record<Screen, ReactNode> = {
   home: <HomeIcon size={18} />,
   spend: <SpendIcon size={18} />,
   bills: <BillsIcon size={18} />,
+  needs: <NeedsIcon size={18} />,
   goals: <GoalsIcon size={18} />,
   coach: <CoachIcon size={18} />,
   food: <FoodIcon size={18} />,
@@ -158,6 +186,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
       { id: 'home', label: 'Home' },
       { id: 'spend', label: 'Log Spend' },
       { id: 'bills', label: 'Bills' },
+      { id: 'needs', label: 'Needs' },
       { id: 'goals', label: 'Goals' },
     ],
   },
@@ -166,7 +195,6 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     items: [
       { id: 'food', label: 'Food Budget' },
       { id: 'petrol', label: 'Petrol Expense' },
-      { id: 'split', label: 'Google Split' },
       { id: 'coach', label: 'Money Coach' },
     ],
   },
@@ -180,9 +208,9 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
 ];
 
 const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
+  { id: 'needs', label: 'Needs' },
   { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
-  { id: 'split', label: 'Google Split' },
   { id: 'coach', label: 'Money Coach' },
   { id: 'report', label: 'Monthly Report' },
   { id: 'settings', label: 'Settings' },
@@ -194,6 +222,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   spend: 'Log Spend',
   petrol: 'Petrol Expense',
   bills: 'Bills & Due Dates',
+  needs: 'Needs',
   split: 'Google Split',
   goals: 'Saving Goals',
   coach: 'Money Coach',
@@ -204,7 +233,10 @@ const SCREEN_TITLES: Record<Screen, string> = {
 
 export function App() {
   const [screen, setScreenState] = useState<Screen>(() => parseScreenFromHash());
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => getInitialTheme());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getInitialThemeMode());
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => resolveTheme(getInitialThemeMode()));
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => getInitialSidebarCollapsed());
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
@@ -250,6 +282,7 @@ export function App() {
   const [foodBills, setFoodBills] = useState<FoodBill[]>([]);
   const [petrolExpenses, setPetrolExpenses] = useState<PetrolExpense[]>([]);
   const [expenseSplits, setExpenseSplits] = useState<ExpenseSplit[]>([]);
+  const [spendTemplates, setSpendTemplates] = useState<SpendTemplate[]>([]);
   const [splitPrefill, setSplitPrefill] = useState<SplitPrefill | null>(null);
   const [paydayDraft, setPaydayDraft] = useState<PaydayPlanDraft | null>(() => loadPaydayDraft());
 
@@ -265,6 +298,7 @@ export function App() {
     setFoodBills(snap.foodBills);
     setPetrolExpenses(snap.petrolExpenses);
     setExpenseSplits(snap.expenseSplits);
+    setSpendTemplates(snap.spendTemplates);
   };
 
   const runSync = async () => {
@@ -278,13 +312,44 @@ export function App() {
   };
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+    const apply = () => {
+      const next = resolveTheme(themeMode);
+      setResolvedTheme(next);
+      document.documentElement.setAttribute('data-theme', next);
+      document.documentElement.setAttribute('data-theme-mode', themeMode);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#0F1522' : '#1F4FBF');
+    };
+    apply();
     try {
-      localStorage.setItem('afp-theme', theme);
+      localStorage.setItem('afp-theme', themeMode);
     } catch {
       // Ignore storage write errors
     }
-  }, [theme]);
+    if (themeMode !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [themeMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('afp-sidebar-collapsed', String(sidebarCollapsed));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -439,6 +504,62 @@ export function App() {
     void runSync();
   };
 
+  const handleSaveSpendTemplate = async (input: {
+    name: string;
+    amountMinor: number;
+    bucket: SpendBucket;
+    category: string;
+    note: string | null;
+  }) => {
+    const now = new Date().toISOString();
+    const record: SpendTemplate = {
+      id: crypto.randomUUID(),
+      name: input.name,
+      amountMinor: input.amountMinor,
+      bucket: input.bucket,
+      category: input.category,
+      note: input.note,
+      usageCount: 0,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    setSpendTemplates((prev) => [record, ...prev]);
+    await saveLocalRecord('spendTemplates', record);
+    showToast(`Template "${input.name}" saved`);
+    void runSync();
+  };
+
+  const handleDeleteSpendTemplate = async (id: string) => {
+    const target = spendTemplates.find((t) => t.id === id);
+    if (!target) return;
+    const deleted: SpendTemplate = {
+      ...target,
+      isDeleted: true,
+      updatedAtUtc: new Date().toISOString(),
+    };
+    setSpendTemplates((prev) => prev.filter((t) => t.id !== id));
+    await saveLocalRecord('spendTemplates', deleted);
+    showToast('Template deleted', 'info');
+    void runSync();
+  };
+
+  const handleUseSpendTemplate = async (template: SpendTemplate) => {
+    await handleAddSpend({
+      amountMinor: template.amountMinor,
+      bucket: template.bucket,
+      category: template.category,
+      note: template.note ?? template.name,
+    });
+    const updated: SpendTemplate = {
+      ...template,
+      usageCount: template.usageCount + 1,
+      updatedAtUtc: new Date().toISOString(),
+    };
+    setSpendTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    await saveLocalRecord('spendTemplates', updated);
+    void runSync();
+  };
+
   const performDeleteSpend = async (id: string) => {
     const target = spends.find((s) => s.id === id);
     if (!target) return;
@@ -490,14 +611,17 @@ export function App() {
   };
 
   const handleAddBill = async (input: {
+    kind?: BillKind;
     name: string;
     category: BillCategory;
     amountMinor: number;
     dueDate: string;
     repeat: BillRepeat;
   }) => {
+    const kind: BillKind = input.kind ?? 'Bill';
     const bill: Bill = {
       id: crypto.randomUUID(),
+      kind,
       name: input.name,
       category: input.category,
       amountMinor: input.amountMinor,
@@ -511,13 +635,14 @@ export function App() {
     };
     setBills((prev) => [...prev, bill]);
     await saveLocalRecord('bills', bill);
-    showToast(`Bill "${input.name}" added`);
+    showToast(`${kind === 'Need' ? 'Need' : 'Bill'} "${input.name}" added`);
     void runSync();
   };
 
   const handleMarkBillPaid = async (bill: Bill) => {
     const now = new Date().toISOString();
     const today = todayIso();
+    const isNeed = bill.kind === 'Need';
 
     // Deduct from Needs first
     const spend: SpendEntry = {
@@ -526,7 +651,7 @@ export function App() {
       amountMinor: bill.amountMinor,
       bucket: 'Needs',
       category: bill.category,
-      note: `Bill: ${bill.name}`,
+      note: isNeed ? `Need: ${bill.name}` : `Bill: ${bill.name}`,
       spendDate: today,
       isNoSpend: false,
       createdAtUtc: now,
@@ -539,11 +664,16 @@ export function App() {
     const updatedBill: Bill =
       bill.repeat === 'None'
         ? { ...bill, isPaid: true, paidDate: today, updatedAtUtc: now }
-        : { ...bill, dueDate: getNextBillDueDate(bill.dueDate, bill.repeat), updatedAtUtc: now };
+        : {
+            ...bill,
+            dueDate: getNextBillDueDate(bill.dueDate, bill.repeat),
+            paidDate: today,
+            updatedAtUtc: now,
+          };
 
     setBills((prev) => prev.map((b) => (b.id === bill.id ? updatedBill : b)));
     await saveLocalRecord('bills', updatedBill);
-    showToast(`Marked "${bill.name}" as paid`);
+    showToast(isNeed ? `Marked "${bill.name}" as done` : `Marked "${bill.name}" as paid`);
     void runSync();
   };
 
@@ -556,17 +686,20 @@ export function App() {
       isDeleted: true,
       updatedAtUtc: new Date().toISOString(),
     });
-    showToast(`Bill "${target.name}" deleted`, 'info');
+    showToast(`${target.kind === 'Need' ? 'Need' : 'Bill'} "${target.name}" deleted`, 'info');
     void runSync();
   };
 
   const handleDeleteBill = (id: string) => {
     const target = bills.find((b) => b.id === id);
     if (!target) return;
+    const isNeed = target.kind === 'Need';
     setConfirmState({
-      title: 'Delete bill?',
-      message: `Delete "${target.name}"? Any future due reminders for this bill will stop.`,
-      confirmLabel: 'Delete Bill',
+      title: isNeed ? 'Delete need?' : 'Delete bill?',
+      message: isNeed
+        ? `Delete "${target.name}"? Any future due reminders for this need will stop.`
+        : `Delete "${target.name}"? Any future due reminders for this bill will stop.`,
+      confirmLabel: isNeed ? 'Delete Need' : 'Delete Bill',
       onConfirm: () => {
         setConfirmState(null);
         void performDeleteBill(id);
@@ -605,6 +738,31 @@ export function App() {
     setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
     await saveLocalRecord('savingGoals', updated);
     showToast(`Added savings to "${goal.name}"`);
+    void runSync();
+  };
+
+  const handleUpdateGoal = async (
+    goal: SavingGoal,
+    updates: {
+      name: string;
+      targetAmountMinor: number;
+      savedAmountMinor: number;
+      targetDate: string;
+      linkedToSavingsShare: boolean;
+    },
+  ) => {
+    const updated: SavingGoal = {
+      ...goal,
+      name: updates.name,
+      targetAmountMinor: updates.targetAmountMinor,
+      savedAmountMinor: updates.savedAmountMinor,
+      targetDate: updates.targetDate,
+      linkedToSavingsShare: updates.linkedToSavingsShare,
+      updatedAtUtc: new Date().toISOString(),
+    };
+    setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
+    await saveLocalRecord('savingGoals', updated);
+    showToast(`Updated "${updated.name}"`);
     void runSync();
   };
 
@@ -1022,6 +1180,76 @@ export function App() {
 
   const isMoreActive = MORE_SHEET_NAV.some((item) => item.id === screen);
 
+  const commandItems = useMemo<CommandItem[]>(() => {
+    const screenItems: CommandItem[] = (
+      [
+        ['home', 'Home — Today’s Overview', 'dashboard daily budget'],
+        ['spend', 'Log Spend', 'expense add transaction'],
+        ['bills', 'Bills & Due Dates', 'rent emi recharge'],
+        ['needs', 'Needs', 'groceries essentials household health'],
+        ['goals', 'Saving Goals', 'target savings'],
+        ['food', 'Food Budget & Bills', 'meals restaurant menu'],
+        ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
+        ['coach', 'Money Coach', 'advice afford offline'],
+        ['report', 'Monthly Report', 'chart 6 months income'],
+        ['settings', 'Settings', 'currency date theme sync'],
+        ['payday', '5-Minute Payday Plan', 'salary wizard split'],
+      ] as [Screen, string, string][]
+    ).map(([id, label, keywords]) => ({
+      id: `nav-${id}`,
+      label,
+      group: 'Screens',
+      keywords,
+      icon: SCREEN_ICONS[id],
+      onSelect: () => setScreen(id),
+    }));
+
+    return [
+      {
+        id: 'act-log-spend',
+        label: 'Log a new spend',
+        group: 'Quick Actions',
+        keywords: 'add expense',
+        icon: <SpendIcon size={18} />,
+        onSelect: () => setScreen('spend'),
+      },
+      {
+        id: 'act-no-spend',
+        label: 'Mark No Spend Today',
+        group: 'Quick Actions',
+        keywords: 'streak zero',
+        icon: <HomeIcon size={18} />,
+        onSelect: () => void handleLogNoSpend(),
+      },
+      {
+        id: 'act-theme',
+        label: `Switch theme (currently ${themeMode})`,
+        group: 'Quick Actions',
+        keywords: 'dark light system appearance',
+        icon:
+          themeMode === 'dark' ? (
+            <MoonIcon size={18} />
+          ) : themeMode === 'light' ? (
+            <SunIcon size={18} />
+          ) : (
+            <MonitorIcon size={18} />
+          ),
+        onSelect: () =>
+          setThemeMode((m) => (m === 'system' ? 'light' : m === 'light' ? 'dark' : 'system')),
+      },
+      {
+        id: 'act-sync',
+        label: 'Sync data now',
+        group: 'Quick Actions',
+        keywords: 'refresh server offline',
+        icon: <ReportIcon size={18} />,
+        onSelect: () =>
+          void runSync().then((res) => showToast(res.message, res.ok ? 'good' : 'info')),
+      },
+      ...screenItems,
+    ];
+  }, [setScreen, themeMode, showToast]);
+
   if (loading) {
     return (
       <div className="app-shell">
@@ -1051,6 +1279,7 @@ export function App() {
             <button
               key={item.id}
               type="button"
+              title={sidebarCollapsed ? item.label : undefined}
               className={`sidebar-link ${screen === item.id ? 'active' : ''}`}
               aria-current={screen === item.id ? 'page' : undefined}
               onClick={() => setScreen(item.id)}
@@ -1064,21 +1293,45 @@ export function App() {
     </div>
   );
 
+  const cycleThemeMode = () =>
+    setThemeMode((m) => (m === 'system' ? 'light' : m === 'light' ? 'dark' : 'system'));
+
+  const themeLabel =
+    themeMode === 'system'
+      ? `Theme: System (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})`
+      : `Theme: ${themeMode === 'dark' ? 'Dark' : 'Light'}`;
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
 
-      <aside className="sidebar" aria-label="Primary navigation">
+      <aside
+        className={`sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+        aria-label="Primary navigation"
+      >
         <div className="sidebar-brand">
-          <div className="brand-lockup">
-            <AppLogo size={30} className="app-logo" />
-            <span className="top-bar-title">AI Finance Planner</span>
+          <div className="sidebar-brand-row">
+            <div className="brand-lockup">
+              <AppLogo size={30} className="app-logo" />
+              <span className="top-bar-title">AI Finance Planner</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-icon sidebar-collapse-btn"
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+            >
+              {sidebarCollapsed ? <ChevronRightIcon size={18} /> : <ChevronLeftIcon size={18} />}
+            </button>
           </div>
           <button
             type="button"
             className="sync-pill"
+            title={syncStatus}
             onClick={() => {
               void runSync().then((res) => {
                 showToast(res.message, res.ok ? 'good' : 'info');
@@ -1099,9 +1352,18 @@ export function App() {
           <button
             type="button"
             className="btn"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            title={themeLabel}
+            aria-label={themeLabel}
+            onClick={cycleThemeMode}
           >
-            {theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+            {themeMode === 'dark' ? (
+              <MoonIcon size={18} />
+            ) : themeMode === 'light' ? (
+              <SunIcon size={18} />
+            ) : (
+              <MonitorIcon size={18} />
+            )}
+            <span className="sidebar-theme-label">{themeLabel}</span>
           </button>
         </div>
       </aside>
@@ -1128,6 +1390,14 @@ export function App() {
           <div className="top-bar-actions">
             <button
               type="button"
+              className="btn btn-icon"
+              aria-label="Search screens and actions"
+              onClick={() => setCmdOpen(true)}
+            >
+              <SearchIcon size={18} />
+            </button>
+            <button
+              type="button"
               className="sync-pill"
               onClick={() => {
                 void runSync().then((res) => {
@@ -1143,16 +1413,54 @@ export function App() {
         </header>
 
         <header className="desktop-header">
-          <h1 className="h2">{SCREEN_TITLES[screen]}</h1>
-          {screen !== 'spend' && screen !== 'payday' && (
+          <div className="desktop-header-left">
+            <nav aria-label="Breadcrumb" className="breadcrumbs">
+              <ol>
+                {screen !== 'home' ? (
+                  <>
+                    <li>
+                      <button
+                        type="button"
+                        className="breadcrumb-link"
+                        onClick={() => setScreen('home')}
+                      >
+                        Home
+                      </button>
+                    </li>
+                    <li aria-hidden="true" className="breadcrumb-sep">
+                      /
+                    </li>
+                  </>
+                ) : null}
+                <li aria-current="page" className="breadcrumb-current">
+                  {SCREEN_TITLES[screen]}
+                </li>
+              </ol>
+            </nav>
+          </div>
+
+          <div className="desktop-header-actions">
             <button
               type="button"
-              className="btn btn-primary btn-nowrap"
-              onClick={() => setScreen('spend')}
+              className="cmd-trigger"
+              onClick={() => setCmdOpen(true)}
+              aria-label="Search screens and actions (Ctrl+K)"
             >
-              + Log Spend
+              <SearchIcon size={16} />
+              <span>Search...</span>
+              <kbd className="kbd-chip">Ctrl+K</kbd>
             </button>
-          )}
+
+            {screen !== 'spend' && screen !== 'payday' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-nowrap"
+                onClick={() => setScreen('spend')}
+              >
+                + Log Spend
+              </button>
+            )}
+          </div>
         </header>
 
         <main
@@ -1160,6 +1468,11 @@ export function App() {
           tabIndex={-1}
           className={`main-content ${screen === 'payday' || screen === 'settings' ? 'main-content--narrow' : ''}`}
         >
+          <div className="page-header">
+            <div className="page-header-text">
+              <h1 className="h1">{SCREEN_TITLES[screen]}</h1>
+            </div>
+          </div>
         {localLoadError && (
           <div className="banner banner-info banner-row" role="alert">
             <span>{localLoadError}</span>
@@ -1186,15 +1499,16 @@ export function App() {
             settings={settings}
             cycles={cycles}
             spends={spends}
-            bills={bills}
+            bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
             overrides={overrides}
             petrolExpenses={petrolExpenses}
             expenseSplits={expenseSplits}
+            spendTemplates={spendTemplates}
             paydayDraftStep={paydayDraft?.step ?? null}
             onGoSpend={() => setScreen('spend')}
             onGoFood={() => setScreen('food')}
             onGoPetrol={() => setScreen('petrol')}
-            onGoSplit={() => setScreen('split')}
+            onUseTemplate={(tpl) => void handleUseSpendTemplate(tpl)}
             onLogNoSpend={() => void handleLogNoSpend()}
             onStartPaydayWizard={openPaydayWizard}
             onDiscardPaydayDraft={handleDiscardPaydayDraft}
@@ -1223,11 +1537,14 @@ export function App() {
             settings={settings}
             activeCycle={activeCycle}
             spends={spends}
+            spendTemplates={spendTemplates}
             onAddSpend={(e) => void handleAddSpend(e)}
             onDeleteSpend={(id) => void handleDeleteSpend(id)}
+            onUseTemplate={(tpl) => void handleUseSpendTemplate(tpl)}
+            onSaveTemplate={(tpl) => void handleSaveSpendTemplate(tpl)}
+            onDeleteTemplate={(id) => void handleDeleteSpendTemplate(id)}
             onOpenPaydayWizard={openPaydayWizard}
             onOpenPetrolScreen={() => setScreen('petrol')}
-            onSplitSpend={(prefill) => handleOpenGoogleSplit(prefill)}
           />
         )}
 
@@ -1244,15 +1561,34 @@ export function App() {
 
         {screen === 'bills' && (
           <BillsScreen
+            key="bills"
+            mode="bills"
             settings={settings}
-            bills={bills}
+            bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
+            spends={spends}
             expenseSplits={expenseSplits}
             paydayDraftStep={paydayDraft?.step ?? null}
             onResumePayday={openPaydayWizard}
             onAddBill={(b) => void handleAddBill(b)}
             onMarkPaid={(b) => void handleMarkBillPaid(b)}
             onDeleteBill={(id) => void handleDeleteBill(id)}
-            onSplitBill={(prefill) => handleOpenGoogleSplit(prefill)}
+            onGoSplit={() => setScreen('split')}
+          />
+        )}
+
+        {screen === 'needs' && (
+          <BillsScreen
+            key="needs"
+            mode="needs"
+            settings={settings}
+            bills={bills.filter((b) => b.kind === 'Need')}
+            spends={spends}
+            expenseSplits={expenseSplits}
+            paydayDraftStep={paydayDraft?.step ?? null}
+            onResumePayday={openPaydayWizard}
+            onAddBill={(b) => void handleAddBill(b)}
+            onMarkPaid={(b) => void handleMarkBillPaid(b)}
+            onDeleteBill={(id) => void handleDeleteBill(id)}
             onGoSplit={() => setScreen('split')}
           />
         )}
@@ -1277,6 +1613,7 @@ export function App() {
             activeCycle={activeCycle}
             goals={goals}
             onAddGoal={(g) => void handleAddGoal(g)}
+            onUpdateGoal={(g, u) => void handleUpdateGoal(g, u)}
             onAddProgress={(g, m) => void handleAddGoalProgress(g, m)}
             onDeleteGoal={(id) => void handleDeleteGoal(id)}
           />
@@ -1299,9 +1636,10 @@ export function App() {
         {screen === 'settings' && (
           <SettingsScreen
             settings={settings}
-            theme={theme}
+            themeMode={themeMode}
+            resolvedTheme={resolvedTheme}
             syncStatus={syncStatus}
-            onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            onChangeThemeMode={setThemeMode}
             onSaveSettings={(u) => void handleSaveSettings(u)}
             onSetTodayOverride={(l, r) => void handleSetTodayOverride(l, r)}
             onSyncNow={() => void runSync()}
@@ -1311,7 +1649,7 @@ export function App() {
         {screen === 'payday' && (
           <PaydayWizard
             settings={settings}
-            bills={bills}
+            bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
             draft={paydayDraft ?? createInitialPaydayDraft()}
             onChangeDraft={handlePaydayDraftChange}
             onComplete={(c, d) => void handlePaydayComplete(c, d)}
@@ -1394,15 +1732,20 @@ export function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                onClick={cycleThemeMode}
               >
-                {theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+                {themeLabel}
               </button>
             </div>
           </div>
         </div>
       )}
 
+      <CommandPalette
+        open={cmdOpen}
+        items={commandItems}
+        onClose={() => setCmdOpen(false)}
+      />
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
       <ConfirmDialog
         open={confirmState !== null}
