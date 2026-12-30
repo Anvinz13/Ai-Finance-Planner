@@ -8,6 +8,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
   CoachIcon,
+  DailySpendIcon,
   FoodIcon,
   GoalsIcon,
   HomeIcon,
@@ -53,6 +54,9 @@ const BillsScreen = lazy(() =>
 );
 const CoachScreen = lazy(() =>
   import('./screens/CoachScreen').then((m) => ({ default: m.CoachScreen })),
+);
+const DailySpendScreen = lazy(() =>
+  import('./screens/DailySpendScreen').then((m) => ({ default: m.DailySpendScreen })),
 );
 const FoodBudgetScreen = lazy(() =>
   import('./screens/FoodBudgetScreen').then((m) => ({ default: m.FoodBudgetScreen })),
@@ -105,6 +109,7 @@ type Screen =
   | 'split'
   | 'goals'
   | 'coach'
+  | 'daily'
   | 'report'
   | 'settings'
   | 'payday';
@@ -119,6 +124,7 @@ const VALID_SCREENS = new Set<Screen>([
   'split',
   'goals',
   'coach',
+  'daily',
   'report',
   'settings',
   'payday',
@@ -167,6 +173,7 @@ const SCREEN_ICONS: Record<Screen, ReactNode> = {
   food: <FoodIcon size={18} />,
   petrol: <PetrolIcon size={18} />,
   split: <SplitIcon size={18} />,
+  daily: <DailySpendIcon size={18} />,
   report: <ReportIcon size={18} />,
   settings: <SettingsIcon size={18} />,
   payday: <GoalsIcon size={18} />,
@@ -201,6 +208,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
   {
     label: 'Insights & App',
     items: [
+      { id: 'daily', label: 'Daily Spend' },
       { id: 'report', label: 'Monthly Report' },
       { id: 'settings', label: 'Settings' },
     ],
@@ -212,6 +220,7 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
   { id: 'coach', label: 'Money Coach' },
+  { id: 'daily', label: 'Daily Spend' },
   { id: 'report', label: 'Monthly Report' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -226,6 +235,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   split: 'Google Split',
   goals: 'Saving Goals',
   coach: 'Money Coach',
+  daily: 'Daily Spend',
   report: 'Monthly Report',
   settings: 'Settings',
   payday: '5-Minute Payday Plan',
@@ -433,11 +443,12 @@ export function App() {
     bucket: SpendBucket;
     category: string;
     note: string | null;
+    spendDate?: string;
     petrolLiters?: number | null;
     petrolOdometerKm?: number | null;
   }) => {
     const now = new Date().toISOString();
-    const today = todayIso();
+    const spendDate = input.spendDate ?? todayIso();
     const entry: SpendEntry = {
       id: crypto.randomUUID(),
       paydayCycleId: activeCycle?.id ?? null,
@@ -445,7 +456,7 @@ export function App() {
       bucket: input.bucket,
       category: input.category,
       note: input.note,
-      spendDate: today,
+      spendDate,
       isNoSpend: false,
       createdAtUtc: now,
       updatedAtUtc: now,
@@ -467,7 +478,7 @@ export function App() {
         odometerKm: input.petrolOdometerKm ?? null,
         stationName: null,
         vehicleName: null,
-        expenseDate: today,
+        expenseDate: spendDate,
         note: input.note,
         paydayCycleId: activeCycle?.id ?? null,
         createdAtUtc: now,
@@ -1191,6 +1202,7 @@ export function App() {
         ['food', 'Food Budget & Bills', 'meals restaurant menu'],
         ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
         ['coach', 'Money Coach', 'advice afford offline'],
+        ['daily', 'Daily Spend', 'per day chart pie table breakdown'],
         ['report', 'Monthly Report', 'chart 6 months income'],
         ['settings', 'Settings', 'currency date theme sync'],
         ['payday', '5-Minute Payday Plan', 'salary wizard split'],
@@ -1626,6 +1638,16 @@ export function App() {
             spends={spends}
             goals={goals}
             overrides={overrides}
+          />
+        )}
+
+        {screen === 'daily' && (
+          <DailySpendScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            spends={spends}
+            overrides={overrides}
+            onOpenLogSpend={() => setScreen('spend')}
           />
         )}
 

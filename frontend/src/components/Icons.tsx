@@ -112,6 +112,16 @@ export function ReportIcon(props: IconProps) {
   );
 }
 
+export function DailySpendIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="4" width="18" height="17" rx="2" />
+      <path d="M3 9h18M8 2v4M16 2v4" />
+      <path d="M8 14h2v3H8zM13 12h3v5h-3z" />
+    </Svg>
+  );
+}
+
 export function SettingsIcon(props: IconProps) {
   return (
     <Svg {...props}>

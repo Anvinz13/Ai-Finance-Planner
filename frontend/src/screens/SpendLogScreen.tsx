@@ -35,6 +35,7 @@ interface Props {
     bucket: SpendBucket;
     category: string;
     note: string | null;
+    spendDate?: string;
     petrolLiters?: number | null;
     petrolOdometerKm?: number | null;
   }) => void;
@@ -78,10 +79,14 @@ export function SpendLogScreen({
   const [bucketFilter, setBucketFilter] = useState<'All' | SpendBucket>('All');
   const [datePreset, setDatePreset] = useState<'today' | 'yesterday' | 'custom'>('today');
   const [customDate, setCustomDate] = useState(() => todayIso());
+  const [logDatePreset, setLogDatePreset] = useState<'today' | 'yesterday' | 'custom'>('today');
+  const [customLogDate, setCustomLogDate] = useState(() => todayIso());
   const [visibleCount, setVisibleCount] = useState(20);
 
   const today = todayIso();
   const yesterday = addDaysIso(today, -1);
+  const resolvedLogDate =
+    logDatePreset === 'today' ? today : logDatePreset === 'yesterday' ? yesterday : customLogDate;
   const activeDate =
     datePreset === 'today' ? today : datePreset === 'yesterday' ? yesterday : customDate;
   const activeDateLabel =
@@ -138,12 +143,18 @@ export function SpendLogScreen({
       return;
     }
 
+    if (!resolvedLogDate || resolvedLogDate > today) {
+      setError('Select a spend date on or before today.');
+      return;
+    }
+
     setError('');
     onAddSpend({
       amountMinor,
       bucket: selectedCat.bucket,
       category: selectedCat.label,
       note: note.trim() || null,
+      spendDate: resolvedLogDate,
       petrolLiters: isPetrol && liters !== null ? Math.round(liters * 100) / 100 : null,
       petrolOdometerKm: isPetrol && odometerKm !== null ? Math.round(odometerKm * 10) / 10 : null,
     });
@@ -290,6 +301,57 @@ export function SpendLogScreen({
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
+          </div>
+
+          <div className="field">
+            <span className="field-label">Date</span>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="segmented" role="group" aria-label="Spend log date">
+                <button
+                  type="button"
+                  className={`segmented-btn ${logDatePreset === 'today' ? 'active' : ''}`}
+                  aria-pressed={logDatePreset === 'today'}
+                  onClick={() => setLogDatePreset('today')}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${logDatePreset === 'yesterday' ? 'active' : ''}`}
+                  aria-pressed={logDatePreset === 'yesterday'}
+                  onClick={() => setLogDatePreset('yesterday')}
+                >
+                  Yesterday
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${logDatePreset === 'custom' ? 'active' : ''}`}
+                  aria-pressed={logDatePreset === 'custom'}
+                  onClick={() => setLogDatePreset('custom')}
+                >
+                  Select date
+                </button>
+              </div>
+              {logDatePreset === 'custom' && (
+                <div style={{ flex: '0 1 180px' }}>
+                  <label htmlFor="spend-log-date" className="skip-link">
+                    Select spend date
+                  </label>
+                  <input
+                    id="spend-log-date"
+                    className="input tabular-nums"
+                    type="date"
+                    max={today}
+                    value={customLogDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setCustomLogDate(e.target.value);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {error && (
