@@ -165,7 +165,7 @@ export function ChartsScreen({ settings, cycles, spends }: Props) {
         </article>
         <article className="kpi-card">
           <span className="kpi-label">Total Expense</span>
-          <div className="kpi-value" style={{ color: 'var(--accent)' }}>
+          <div className="kpi-value" style={{ color: 'var(--accent-text)' }}>
             {formatMoney(totalExpenseMinor, settings.currencySymbol)}
           </div>
           <div className="kpi-meta">Needs + Wants combined</div>
@@ -337,7 +337,7 @@ export function ChartsScreen({ settings, cycles, spends }: Props) {
                   </span>
                   <span>
                     Expense:{' '}
-                    <strong style={{ color: 'var(--accent)' }}>
+                    <strong style={{ color: 'var(--accent-text)' }}>
                       {formatMoney(activeMonth.expenseMinor, settings.currencySymbol)}
                     </strong>
                   </span>

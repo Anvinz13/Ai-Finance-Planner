@@ -51,6 +51,9 @@ import { SpendLogScreen } from './screens/SpendLogScreen';
 const PaydayWizard = lazy(() =>
   import('./components/PaydayWizard').then((m) => ({ default: m.PaydayWizard })),
 );
+const DashboardScreen = lazy(() =>
+  import('./screens/DashboardScreen').then((m) => ({ default: m.DashboardScreen })),
+);
 const BillsScreen = lazy(() =>
   import('./screens/BillsScreen').then((m) => ({ default: m.BillsScreen })),
 );
@@ -106,6 +109,7 @@ import type {
 
 type Screen =
   | 'home'
+  | 'dashboard'
   | 'food'
   | 'spend'
   | 'petrol'
@@ -122,6 +126,7 @@ type Screen =
 
 const VALID_SCREENS = new Set<Screen>([
   'home',
+  'dashboard',
   'food',
   'spend',
   'petrol',
@@ -172,6 +177,7 @@ function getInitialSidebarCollapsed(): boolean {
 
 const SCREEN_ICONS: Record<Screen, ReactNode> = {
   home: <HomeIcon size={18} />,
+  dashboard: <DailySpendIcon size={18} />,
   spend: <SpendIcon size={18} />,
   bills: <BillsIcon size={18} />,
   needs: <NeedsIcon size={18} />,
@@ -192,6 +198,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     label: 'Daily Flow',
     items: [
       { id: 'home', label: 'Home' },
+      { id: 'dashboard', label: 'Dashboard' },
       { id: 'spend', label: 'Log Spend' },
       { id: 'bills', label: 'Bills' },
       { id: 'needs', label: 'Needs' },
@@ -219,6 +226,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
 ];
 
 const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
   { id: 'needs', label: 'Needs' },
   { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
@@ -232,6 +240,7 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
 
 const SCREEN_TITLES: Record<Screen, string> = {
   home: "Today's Overview",
+  dashboard: 'Dashboard',
   food: 'Food Budget & Bills',
   spend: 'Log Spend',
   petrol: 'Petrol Expense',
@@ -335,7 +344,7 @@ export function App() {
       document.documentElement.setAttribute('data-theme', next);
       document.documentElement.setAttribute('data-theme-mode', themeMode);
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', next === 'dark' ? '#0D1917' : '#0B6B5A');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#121010' : '#7C1D2E');
     };
     apply();
     try {
@@ -1228,7 +1237,8 @@ export function App() {
   const commandItems = useMemo<CommandItem[]>(() => {
     const screenItems: CommandItem[] = (
       [
-        ['home', 'Home — Today’s Overview', 'dashboard daily budget'],
+        ['home', 'Home — Today’s Overview', 'home shortcuts'],
+        ['dashboard', 'Dashboard', 'kpi overview budget daily limit bills goals'],
         ['spend', 'Log Spend & Spend History', 'expense add transaction history'],
         ['bills', 'Bills & Due Dates', 'rent emi recharge'],
         ['needs', 'Needs', 'groceries essentials household health'],
@@ -1540,6 +1550,21 @@ export function App() {
             goals={goals}
             petrolExpenses={petrolExpenses}
             expenseSplits={expenseSplits}
+            paydayDraftStep={paydayDraft?.step ?? null}
+            onStartPaydayWizard={openPaydayWizard}
+            onNavigate={(target) => setScreen(target)}
+          />
+        )}
+
+        {screen === 'dashboard' && (
+          <DashboardScreen
+            settings={settings}
+            cycles={cycles}
+            spends={spends}
+            bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
+            goals={goals}
+            expenseSplits={expenseSplits}
+            overrides={overrides}
             paydayDraftStep={paydayDraft?.step ?? null}
             onStartPaydayWizard={openPaydayWizard}
             onNavigate={(target) => setScreen(target)}

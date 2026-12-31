@@ -243,7 +243,7 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
         </article>
         <article className="kpi-card">
           <span className="kpi-label">Total Expense</span>
-          <div className="kpi-value" style={{ color: 'var(--accent)' }}>
+          <div className="kpi-value" style={{ color: 'var(--accent-text)' }}>
             {formatMoney(totalExpenseMinor, settings.currencySymbol)}
           </div>
           <div className="kpi-meta">Needs + Wants ({totalEntries} entries)</div>

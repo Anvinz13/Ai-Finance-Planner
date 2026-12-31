@@ -22,12 +22,12 @@ export function AppLogo({ size = 28, className }: AppLogoProps) {
     >
       <defs>
         <linearGradient id={bgId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#3B82F6" />
-          <stop offset="100%" stopColor="#1D4ED8" />
+          <stop offset="0%" stopColor="#9E2A3F" />
+          <stop offset="100%" stopColor="#5E1422" />
         </linearGradient>
         <linearGradient id={sparkId} x1="40" y1="12" x2="52" y2="24" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#93C5FD" />
+          <stop offset="0%" stopColor="#FAF8F5" />
+          <stop offset="100%" stopColor="#D4AF37" />
         </linearGradient>
       </defs>
       <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${bgId})`} />
@@ -36,7 +36,7 @@ export function AppLogo({ size = 28, className }: AppLogoProps) {
       <rect x="36" y="18" width="7" height="30" rx="2.5" fill="#ffffff" />
       <path
         d="M15 29L27 20L36 23L48 12"
-        stroke="#93C5FD"
+        stroke="#D4AF37"
         strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
