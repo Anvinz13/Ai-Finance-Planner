@@ -4,6 +4,7 @@ import {
   DailySpendIcon,
   FoodIcon,
   PetrolIcon,
+  SettingsIcon,
   ShoppingBagIcon,
   SpendIcon,
   SplitIcon,
@@ -36,7 +37,8 @@ type HomeNavTarget =
   | 'bills'
   | 'split'
   | 'wishlist'
-  | 'vehicle-care';
+  | 'vehicle-care'
+  | 'settings';
 
 interface Props {
   settings: UserSettings;
@@ -140,6 +142,13 @@ export function HomeScreen({
           ? `${vehicleCareRecords.length} ${vehicleCareRecords.length === 1 ? 'record' : 'records'}`
           : 'No records',
       onClick: () => onNavigate('vehicle-care'),
+    },
+    {
+      id: 'settings',
+      icon: <SettingsIcon size={18} />,
+      title: 'Settings',
+      caption: 'Theme & preferences',
+      onClick: () => onNavigate('settings'),
     },
   ];
 

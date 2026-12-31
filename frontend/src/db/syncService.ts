@@ -150,6 +150,11 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
     await setLastSyncTime(data.serverTimestampUtc);
     return { ok: true, message: 'Synced' };
   } catch {
-    return { ok: false, message: 'Offline — saved on this device' };
+    return {
+      ok: false,
+      message: navigator.onLine
+        ? 'Server unreachable — saved locally'
+        : 'Offline — saved on this device',
+    };
   }
 }

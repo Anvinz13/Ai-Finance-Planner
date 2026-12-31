@@ -1449,7 +1449,7 @@ export function App() {
 
   const syncDotClass = syncStatus.toLowerCase().includes('error') || syncStatus.toLowerCase().includes('blocked')
     ? 'bad'
-    : syncStatus.toLowerCase().includes('offline')
+    : syncStatus.toLowerCase().includes('offline') || syncStatus.toLowerCase().includes('unreachable') || syncStatus.toLowerCase().includes('failed')
       ? 'warn'
       : '';
 
