@@ -84,6 +84,7 @@ export function FoodBudgetScreen({
 
   const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
   const [confirmDeleteBillId, setConfirmDeleteBillId] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<'order' | 'budget'>('order');
 
   const handleSaveAllocation = (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,7 +205,30 @@ export function FoodBudgetScreen({
 
   return (
     <div className="stack-lg">
-      <section className="card">
+      <div className="mobile-only">
+        <div className="segmented" role="group" aria-label="Food budget view" style={{ width: '100%' }}>
+          <button
+            type="button"
+            className={`segmented-btn ${mobileTab === 'order' ? 'active' : ''}`}
+            style={{ flex: 1 }}
+            aria-pressed={mobileTab === 'order'}
+            onClick={() => setMobileTab('order')}
+          >
+            Order &amp; Bill ({selectedLineItems.length})
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${mobileTab === 'budget' ? 'active' : ''}`}
+            style={{ flex: 1 }}
+            aria-pressed={mobileTab === 'budget'}
+            onClick={() => setMobileTab('budget')}
+          >
+            Budget &amp; History
+          </button>
+        </div>
+      </div>
+
+      <section className={`card ${mobileTab === 'budget' ? '' : 'desktop-only'}`}>
         <div className="row">
           <div>
             <h2 className="h3">Food Budget Allocation</h2>
@@ -326,7 +350,7 @@ export function FoodBudgetScreen({
         </div>
       )}
 
-      <div className="two-col-grid">
+      <div className={`two-col-grid ${mobileTab === 'order' ? '' : 'desktop-only'}`}>
         <section className="card">
           <div className="row">
             <div>
@@ -404,13 +428,12 @@ export function FoodBudgetScreen({
             </form>
           )}
 
-          <div className="chip-grid" role="tablist" aria-label="Food categories">
+          <div className="chip-scroll-row" role="group" aria-label="Food categories">
             {FOOD_CATEGORIES.map((cat) => (
               <button
                 key={cat}
                 type="button"
-                role="tab"
-                aria-selected={activeCategory === cat}
+                aria-pressed={activeCategory === cat}
                 className={`chip ${activeCategory === cat ? 'selected' : ''}`}
                 onClick={() => setActiveCategory(cat)}
               >
@@ -515,7 +538,7 @@ export function FoodBudgetScreen({
           )}
         </section>
 
-        <section className="card">
+        <section id="food-bill-builder" className="card">
           <div className="row">
             <h2 className="h3">Generate Food Bill</h2>
             {selectedLineItems.length > 0 && (
@@ -634,7 +657,27 @@ export function FoodBudgetScreen({
         </section>
       </div>
 
-      <section className="card">
+      {mobileTab === 'order' && selectedLineItems.length > 0 && (
+        <div className="sticky-bill-bar" role="region" aria-label="Current food bill summary">
+          <div>
+            <div className="caption">{selectedLineItems.length} item(s) selected</div>
+            <strong className="tabular-nums">
+              {formatMoney(billTotalMinor, settings.currencySymbol)}
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm btn-nowrap"
+            onClick={() =>
+              document.getElementById('food-bill-builder')?.scrollIntoView({ behavior: 'smooth' })
+            }
+          >
+            Review &amp; Bill
+          </button>
+        </div>
+      )}
+
+      <section className={`card ${mobileTab === 'budget' ? '' : 'desktop-only'}`}>
         <h2 className="h3">Generated Food Bills</h2>
         {sortedBills.length === 0 ? (
           <div className="subcard">

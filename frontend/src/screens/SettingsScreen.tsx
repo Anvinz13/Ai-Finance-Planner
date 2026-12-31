@@ -1,6 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ThemeMode } from '../App';
 import { MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
+import {
+  getExistingPhonePushSubscription,
+  isIosDevice,
+  isMobileDevice,
+  isStandalonePwa,
+  sendTestPhonePush,
+  subscribePhonePush,
+  unsubscribePhonePush,
+} from '../db/pushService';
 import { formatMoney, parseMajorToMinor, todayIso } from '../domain/finance';
 import type { DateFormatOption, UserSettings } from '../types/models';
 
@@ -39,16 +48,90 @@ export function SettingsScreen({
     settings.weekendDailyLimitMinor ? String(settings.weekendDailyLimitMinor / 100) : '',
   );
   const [todayOverrideText, setTodayOverrideText] = useState('');
+  const [limitsError, setLimitsError] = useState('');
+  const [limitsFeedback, setLimitsFeedback] = useState('');
+
+  const isMobile = isMobileDevice();
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [daysBeforeDue, setDaysBeforeDue] = useState<number>(() => {
+    const saved = localStorage.getItem('afp-push-days-before');
+    return saved ? Number(saved) : 1;
+  });
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState('');
+  const [pushError, setPushError] = useState('');
+
+  useEffect(() => {
+    if (!isMobile) return;
+    getExistingPhonePushSubscription()
+      .then((sub) => setPushEnabled(Boolean(sub)))
+      .catch(() => {});
+  }, [isMobile]);
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushError('');
+    setPushFeedback('');
+    try {
+      localStorage.setItem('afp-push-days-before', String(daysBeforeDue));
+      const res = await subscribePhonePush(daysBeforeDue);
+      if (res.ok) {
+        setPushEnabled(true);
+        setPushFeedback(res.message);
+      } else {
+        setPushError(res.message);
+      }
+    } catch {
+      setPushError('Could not enable phone notifications. Check server connection.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushError('');
+    setPushFeedback('');
+    try {
+      const res = await unsubscribePhonePush();
+      setPushEnabled(false);
+      setPushFeedback(res.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushBusy(true);
+    setPushError('');
+    setPushFeedback('');
+    try {
+      const res = await sendTestPhonePush();
+      if (res.ok) setPushFeedback(res.message);
+      else setPushError(res.message);
+    } catch {
+      setPushError('Failed to send test notification.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const saveLimits = () => {
     const base = baseText.trim() ? parseMajorToMinor(baseText) : null;
     const weekend = weekendText.trim() ? parseMajorToMinor(weekendText) : null;
+    if ((base !== null && base <= 0) || (weekend !== null && weekend <= 0)) {
+      setLimitsError('Daily limits must be greater than 0, or leave blank for Auto.');
+      setLimitsFeedback('');
+      return;
+    }
+    setLimitsError('');
     onSaveSettings({
       ...settings,
       baseDailyLimitMinor: base,
       weekendDailyLimitMinor: weekend,
       updatedAtUtc: new Date().toISOString(),
     });
+    setLimitsFeedback('Daily limits saved.');
   };
 
   return (
@@ -188,6 +271,16 @@ export function SettingsScreen({
             />
           </div>
         </div>
+        {limitsError && (
+          <div className="banner banner-bad" role="alert">
+            {limitsError}
+          </div>
+        )}
+        {limitsFeedback && (
+          <div className="banner banner-good" role="status">
+            {limitsFeedback}
+          </div>
+        )}
         <div>
           <button type="button" className="btn btn-primary btn-block-mobile" onClick={saveLimits}>
             Save Daily Limits
@@ -214,20 +307,119 @@ export function SettingsScreen({
               className="btn btn-nowrap"
               onClick={() => {
                 const minor = parseMajorToMinor(todayOverrideText);
-                if (minor > 0) {
-                  onSetTodayOverride(minor, 'Special day');
-                  setTodayOverrideText('');
+                if (minor <= 0) {
+                  setLimitsError('Enter a positive amount to override today’s limit.');
+                  setLimitsFeedback('');
+                  return;
                 }
+                setLimitsError('');
+                onSetTodayOverride(minor, 'Special day');
+                setLimitsFeedback(
+                  `Today's limit overridden to ${formatMoney(minor, settings.currencySymbol)}.`,
+                );
+                setTodayOverrideText('');
               }}
             >
-              Set Today (
-              {todayOverrideText
-                ? formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol)
-                : settings.currencySymbol}
-              )
+              Apply Override
             </button>
           </div>
+          {todayOverrideText && parseMajorToMinor(todayOverrideText) > 0 && (
+            <div className="field-hint tabular-nums">
+              New limit for today:{' '}
+              {formatMoney(parseMajorToMinor(todayOverrideText), settings.currencySymbol)}
+            </div>
+          )}
         </div>
+      </section>
+
+      <section className="card">
+        <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <h2 className="h3">Phone Due-Date Notifications</h2>
+            <div className="muted">
+              Mobile-only push alerts for upcoming unpaid bills (not sent to desktop web).
+            </div>
+          </div>
+          {isMobile && (
+            <span className="badge" style={{ color: pushEnabled ? 'var(--success)' : 'var(--text-muted)' }}>
+              {pushEnabled ? 'Active on this phone' : 'Not enabled'}
+            </span>
+          )}
+        </div>
+
+        {!isMobile ? (
+          <div className="banner" role="status">
+            Phone-only mode: Desktop web notifications are disabled. Open this app on your phone
+            (Android Chrome or iPhone Home Screen app) and enable alerts there.
+          </div>
+        ) : (
+          <div className="stack-tight">
+            {isIosDevice() && !isStandalonePwa() && (
+              <div className="banner" role="status">
+                On iPhone, tap <strong>Share → Add to Home Screen</strong> first, then open the
+                installed app to turn on push notifications.
+              </div>
+            )}
+
+            <div className="field">
+              <label htmlFor="settings-push-days" className="field-label">
+                Remind me
+              </label>
+              <select
+                id="settings-push-days"
+                className="input"
+                value={daysBeforeDue}
+                onChange={(e) => setDaysBeforeDue(Number(e.target.value))}
+              >
+                <option value={0}>On the due date</option>
+                <option value={1}>1 day before due date</option>
+                <option value={3}>3 days before due date</option>
+              </select>
+            </div>
+
+            {pushError && (
+              <div className="banner banner-bad" role="alert">
+                {pushError}
+              </div>
+            )}
+            {pushFeedback && (
+              <div className="banner banner-good" role="status">
+                {pushFeedback}
+              </div>
+            )}
+
+            <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={pushBusy}
+                onClick={handleEnablePush}
+              >
+                {pushEnabled ? 'Update Phone Alert Settings' : 'Enable Phone Notifications'}
+              </button>
+              {pushEnabled && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={pushBusy}
+                    onClick={handleTestPush}
+                  >
+                    Send Test Notification
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={pushBusy}
+                    onClick={handleDisablePush}
+                  >
+                    Disable
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -235,6 +427,7 @@ export function SettingsScreen({
           <div>
             <h2 className="h3">Sync</h2>
             <div className="muted">{syncStatus}</div>
+            <div className="caption">Changes are saved locally first and synced when online.</div>
           </div>
           <button type="button" className="btn" onClick={onSyncNow}>
             Sync Now

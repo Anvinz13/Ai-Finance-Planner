@@ -194,3 +194,33 @@ public sealed class SpendTemplate
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public bool IsDeleted { get; set; }
 }
+
+/// <summary>
+/// Device Web Push subscription for mobile bill due-date alerts.
+/// </summary>
+public sealed class PushSubscriptionRecord
+{
+    public Guid Id { get; set; }
+    public string Endpoint { get; set; } = string.Empty;
+    public string P256dh { get; set; } = string.Empty;
+    public string Auth { get; set; } = string.Empty;
+    public string DeviceLabel { get; set; } = "Phone";
+    public bool IsMobile { get; set; } = true;
+    public int DaysBeforeDue { get; set; } = 1;
+    public string? LastNotifiedDate { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// Persisted VAPID keypair for Web Push.
+/// </summary>
+public sealed class PushVapidConfig
+{
+    public Guid Id { get; set; }
+    public string Subject { get; set; } = "mailto:notifications@aifinanceplanner.local";
+    public string PublicKey { get; set; } = string.Empty;
+    public string PrivateKey { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}

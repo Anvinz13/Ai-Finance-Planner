@@ -39,10 +39,10 @@ const PIE_COLORS = [
   'var(--primary)',
   'var(--secondary)',
   'var(--accent)',
-  '#2E7D32',
-  '#7B1FA2',
-  '#0288D1',
-  '#C62828',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
+  'var(--chart-7)',
 ];
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -591,11 +591,50 @@ export function DailySpendScreen({
 
         <section className="card">
           <div className="row">
-            <h2 className="h3">Day-by-Day Table</h2>
-            <span className="muted">Tap a row to highlight</span>
+            <h2 className="h3">Day-by-Day Breakdown</h2>
+            <span className="muted">Tap a day to highlight</span>
           </div>
 
-          <div className="table-frame" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          <div className="mobile-only stack-tight" style={{ maxHeight: 340, overflowY: 'auto' }}>
+            {[...days].reverse().map((d) => {
+              const isSelected = selectedDay?.dateIso === d.dateIso;
+              return (
+                <button
+                  key={d.dateIso}
+                  type="button"
+                  className="list-item list-item-row"
+                  style={{
+                    textAlign: 'left',
+                    width: '100%',
+                    cursor: 'pointer',
+                    background: isSelected ? 'var(--selected-bg)' : undefined,
+                    borderColor: isSelected ? 'var(--primary)' : undefined,
+                  }}
+                  onClick={() => setSelectedDate(d.dateIso)}
+                >
+                  <div className="list-item-main">
+                    <div className="btn-group" style={{ gap: 8 }}>
+                      <strong>{d.label}</strong>
+                      {d.topCategory ? (
+                        <span className="badge badge-secondary">{d.topCategory}</span>
+                      ) : d.hasNoSpendMark ? (
+                        <span className="badge badge-good">No spend</span>
+                      ) : null}
+                    </div>
+                    <div className="muted tabular-nums">
+                      Needs {formatMoney(d.needsMinor, settings.currencySymbol)} · Wants{' '}
+                      {formatMoney(d.wantsMinor, settings.currencySymbol)}
+                    </div>
+                  </div>
+                  <strong className="tabular-nums">
+                    {formatMoney(d.totalMinor, settings.currencySymbol)}
+                  </strong>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="desktop-only table-frame" style={{ maxHeight: 340, overflowY: 'auto' }}>
             <table className="data-table">
               <thead>
                 <tr>

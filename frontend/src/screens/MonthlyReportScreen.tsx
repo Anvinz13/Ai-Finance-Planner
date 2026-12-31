@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { formatMoney, getLast6MonthsSummary } from '../domain/finance';
+import { useMemo, useState } from 'react';
+import {
+  formatMoney,
+  getExpenseByCategory,
+  getMonthlyStatistics,
+  todayIso,
+} from '../domain/finance';
 import type { PaydayCycle, SpendEntry, UserSettings } from '../types/models';
 
 interface Props {
@@ -8,86 +13,387 @@ interface Props {
   spends: SpendEntry[];
 }
 
+type ReportRange = 6 | 12 | 'all';
+type ExportScope = 'range' | 'selectedMonth';
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+  const csvLines = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+  ];
+  const blob = new Blob([`\uFEFF${csvLines.join('\r\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function formatMajorNumber(minor: number): string {
+  return (minor / 100).toFixed(2);
+}
+
+function formatSignedMoney(minor: number, symbol: string): string {
+  const abs = formatMoney(Math.abs(minor), symbol);
+  if (minor > 0) return `+${abs}`;
+  if (minor < 0) return `-${abs}`;
+  return abs;
+}
+
 export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
-  const months = getLast6MonthsSummary(cycles, spends);
-  const [selectedIdx, setSelectedIdx] = useState<number>(months.length - 1);
-  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const [range, setRange] = useState<ReportRange>(6);
+  const [viewMode, setViewMode] = useState<'table' | 'chart'>('table');
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
+  const [exportScope, setExportScope] = useState<ExportScope>('range');
+  const [exportStatus, setExportStatus] = useState<string>('');
+
+  const today = todayIso();
+  const months = useMemo(
+    () => getMonthlyStatistics(cycles, spends, range, today),
+    [cycles, spends, range, today],
+  );
+
+  const selected =
+    months.find((m) => m.monthKey === selectedMonthKey) ?? months[months.length - 1];
+
+  const selectedMonthCategories = useMemo(() => {
+    if (!selected) return [];
+    return getExpenseByCategory(
+      spends,
+      `${selected.monthKey}-01`,
+      `${selected.monthKey}-31`,
+    );
+  }, [spends, selected]);
+
+  const totalIncomeMinor = months.reduce((sum, m) => sum + m.incomeMinor, 0);
+  const totalExpenseMinor = months.reduce((sum, m) => sum + m.expenseMinor, 0);
+  const totalBalanceMinor = totalIncomeMinor - totalExpenseMinor;
+  const totalNeedsMinor = months.reduce((sum, m) => sum + m.needsMinor, 0);
+  const totalWantsMinor = months.reduce((sum, m) => sum + m.wantsMinor, 0);
+  const totalEntries = months.reduce((sum, m) => sum + m.entryCount, 0);
+  const balanceRatePct =
+    totalIncomeMinor > 0 ? Math.round((totalBalanceMinor / totalIncomeMinor) * 100) : 0;
 
   const maxVal = Math.max(
     1,
-    ...months.map((m) => Math.max(m.incomeMinor, m.spentMinor, m.savedMinor)),
+    ...months.map((m) => Math.max(m.incomeMinor, m.expenseMinor, Math.abs(m.balanceMinor))),
   );
-  const selected = months[selectedIdx] ?? months[months.length - 1];
-
-  const totalIncomeMinor = months.reduce((sum, m) => sum + m.incomeMinor, 0);
-  const totalSpentMinor = months.reduce((sum, m) => sum + m.spentMinor, 0);
-  const totalSavedMinor = months.reduce((sum, m) => sum + m.savedMinor, 0);
-  const savingsRatePct =
-    totalIncomeMinor > 0 ? Math.round((totalSavedMinor / totalIncomeMinor) * 100) : 0;
 
   const chartTop = 14;
   const chartBottom = 134;
   const chartHeight = chartBottom - chartTop;
+  const svgWidth = Math.max(420, 64 + months.length * 60);
+
+  const rangeLabel = range === 'all' ? 'All months' : `Last ${range} months`;
+
+  const handleDownloadSummaryCsv = () => {
+    const scopeMonths =
+      exportScope === 'selectedMonth' && selected ? [selected] : [...months].reverse();
+    const rows = scopeMonths.map((m) => [
+      m.label,
+      formatMajorNumber(m.incomeMinor),
+      formatMajorNumber(m.expenseMinor),
+      formatMajorNumber(m.balanceMinor),
+      formatMajorNumber(m.needsMinor),
+      formatMajorNumber(m.wantsMinor),
+      m.entryCount,
+    ]);
+    if (scopeMonths.length > 1) {
+      rows.push([
+        'Total',
+        formatMajorNumber(totalIncomeMinor),
+        formatMajorNumber(totalExpenseMinor),
+        formatMajorNumber(totalBalanceMinor),
+        formatMajorNumber(totalNeedsMinor),
+        formatMajorNumber(totalWantsMinor),
+        totalEntries,
+      ]);
+    }
+    const suffix =
+      exportScope === 'selectedMonth' && selected ? selected.monthKey : `${range}m`;
+    downloadCsvFile(
+      `finance-summary-${suffix}-${today}.csv`,
+      [
+        'Month',
+        `Income (${settings.currencyCode})`,
+        `Expense (${settings.currencyCode})`,
+        `Balance (${settings.currencyCode})`,
+        `Needs (${settings.currencyCode})`,
+        `Wants (${settings.currencyCode})`,
+        'Entries',
+      ],
+      rows,
+    );
+    setExportStatus(`Downloaded summary CSV (${scopeMonths.length} ${scopeMonths.length === 1 ? 'month' : 'months'}).`);
+  };
+
+  const handleDownloadTransactionsCsv = () => {
+    const monthKeys = new Set(
+      exportScope === 'selectedMonth' && selected
+        ? [selected.monthKey]
+        : months.map((m) => m.monthKey),
+    );
+    const filteredSpends = spends
+      .filter((s) => !s.isDeleted && !s.isNoSpend && monthKeys.has(s.spendDate.slice(0, 7)))
+      .sort((a, b) => b.spendDate.localeCompare(a.spendDate));
+
+    const rows = filteredSpends.map((s) => [
+      s.spendDate,
+      s.category,
+      s.bucket,
+      formatMajorNumber(s.amountMinor),
+      s.note ?? '',
+    ]);
+    const suffix =
+      exportScope === 'selectedMonth' && selected ? selected.monthKey : `${range}m`;
+    downloadCsvFile(
+      `finance-transactions-${suffix}-${today}.csv`,
+      ['Date', 'Category', 'Bucket', `Amount (${settings.currencyCode})`, 'Note'],
+      rows,
+    );
+    setExportStatus(`Downloaded transactions CSV (${filteredSpends.length} entries).`);
+  };
+
+  const handlePrintPdf = () => {
+    setExportStatus('Opening print / Save as PDF dialog...');
+    window.print();
+  };
 
   return (
     <div className="stack-lg">
-      <section aria-label="6-month summary metrics" className="kpi-grid">
-        <article className="kpi-card">
-          <span className="kpi-label">6-Month Income</span>
-          <div className="kpi-value">{formatMoney(totalIncomeMinor, settings.currencySymbol)}</div>
-          <div className="kpi-meta">Total across last 6 months</div>
-        </article>
-        <article className="kpi-card">
-          <span className="kpi-label">6-Month Spent</span>
-          <div className="kpi-value">{formatMoney(totalSpentMinor, settings.currencySymbol)}</div>
-          <div className="kpi-meta">Needs + Wants combined</div>
-        </article>
-        <article className="kpi-card">
-          <span className="kpi-label">6-Month Saved</span>
-          <div className="kpi-value" style={{ color: totalSavedMinor >= 0 ? 'var(--success)' : 'var(--error)' }}>
-            {formatMoney(totalSavedMinor, settings.currencySymbol)}
+      <section className="card print-only">
+        <h1 className="h2" style={{ marginBottom: 4 }}>
+          Finance Planner V2 — Financial Report
+        </h1>
+        <div className="muted">
+          Generated on {today} · Currency: {settings.currencyCode} ({settings.currencySymbol}) · Scope:{' '}
+          {rangeLabel}
+          {selected ? ` · Selected Month: ${selected.label}` : ''}
+        </div>
+      </section>
+
+      <section className="card no-print" aria-label="Report generator and download">
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="h3">Report Generator</h2>
+            <div className="muted">
+              Download your monthly summary, detailed transactions (CSV), or save a PDF report.
+            </div>
           </div>
-          <div className="kpi-meta">{totalSavedMinor >= 0 ? '↑ Net positive' : '↓ Net deficit'}</div>
+          <div className="segmented" role="group" aria-label="Export scope">
+            <button
+              type="button"
+              className={`segmented-btn ${exportScope === 'range' ? 'active' : ''}`}
+              aria-pressed={exportScope === 'range'}
+              onClick={() => setExportScope('range')}
+            >
+              {rangeLabel}
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${exportScope === 'selectedMonth' ? 'active' : ''}`}
+              aria-pressed={exportScope === 'selectedMonth'}
+              disabled={!selected}
+              onClick={() => setExportScope('selectedMonth')}
+            >
+              {selected ? selected.label : 'Selected Month'}
+            </button>
+          </div>
+        </div>
+        <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={handleDownloadSummaryCsv}>
+            Download Summary CSV
+          </button>
+          <button type="button" className="btn" onClick={handleDownloadTransactionsCsv}>
+            Download Transactions CSV
+          </button>
+          <button type="button" className="btn" onClick={handlePrintPdf}>
+            Print / Save PDF
+          </button>
+        </div>
+        {exportStatus && (
+          <div className="caption" role="status">
+            {exportStatus}
+          </div>
+        )}
+      </section>
+
+      <section aria-label="Monthly report summary metrics" className="kpi-grid">
+        <article className="kpi-card">
+          <span className="kpi-label">Total Income</span>
+          <div className="kpi-value" style={{ color: 'var(--primary)' }}>
+            {formatMoney(totalIncomeMinor, settings.currencySymbol)}
+          </div>
+          <div className="kpi-meta">
+            Across {months.length} {months.length === 1 ? 'month' : 'months'}
+          </div>
         </article>
         <article className="kpi-card">
-          <span className="kpi-label">Savings Rate</span>
-          <div className="kpi-value tabular-nums">{savingsRatePct}%</div>
+          <span className="kpi-label">Total Expense</span>
+          <div className="kpi-value" style={{ color: 'var(--accent)' }}>
+            {formatMoney(totalExpenseMinor, settings.currencySymbol)}
+          </div>
+          <div className="kpi-meta">Needs + Wants ({totalEntries} entries)</div>
+        </article>
+        <article className="kpi-card">
+          <span className="kpi-label">Net Balance</span>
+          <div
+            className="kpi-value"
+            style={{ color: totalBalanceMinor >= 0 ? 'var(--success)' : 'var(--error)' }}
+          >
+            {formatSignedMoney(totalBalanceMinor, settings.currencySymbol)}
+          </div>
           <div className="kpi-meta">
-            {savingsRatePct >= 20 ? '✓ Strong savings pace' : 'Target 20%+ of income'}
+            {totalBalanceMinor >= 0 ? '↑ Net surplus' : '↓ Net deficit'}
+          </div>
+        </article>
+        <article className="kpi-card">
+          <span className="kpi-label">Balance Rate</span>
+          <div className="kpi-value tabular-nums">{balanceRatePct}%</div>
+          <div className="kpi-meta">
+            {balanceRatePct >= 20 ? '✓ Strong savings pace' : 'Target 20%+ of income'}
           </div>
         </article>
       </section>
 
       <section className="card">
-        <div className="row">
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
           <div>
-            <h2 className="h3">Last 6 Months: Income, Spent &amp; Saved</h2>
+            <h2 className="h3">Monthly Statistics: Income, Expense &amp; Balance</h2>
             <div className="muted">
-              Amounts in {settings.currencyCode} ({settings.currencySymbol}) · Tap or focus a month
+              Amounts in {settings.currencyCode} ({settings.currencySymbol}) · Select a month to view details
             </div>
           </div>
 
-          <div className="segmented" role="group" aria-label="Report view mode">
-            <button
-              type="button"
-              className={`segmented-btn ${viewMode === 'chart' ? 'active' : ''}`}
-              aria-pressed={viewMode === 'chart'}
-              onClick={() => setViewMode('chart')}
-            >
-              Chart
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${viewMode === 'table' ? 'active' : ''}`}
-              aria-pressed={viewMode === 'table'}
-              onClick={() => setViewMode('table')}
-            >
-              Table
-            </button>
+          <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+            <div className="segmented" role="group" aria-label="Select number of months">
+              <button
+                type="button"
+                className={`segmented-btn ${range === 6 ? 'active' : ''}`}
+                aria-pressed={range === 6}
+                onClick={() => setRange(6)}
+              >
+                6 months
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${range === 12 ? 'active' : ''}`}
+                aria-pressed={range === 12}
+                onClick={() => setRange(12)}
+              >
+                12 months
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${range === 'all' ? 'active' : ''}`}
+                aria-pressed={range === 'all'}
+                onClick={() => setRange('all')}
+              >
+                All months
+              </button>
+            </div>
+
+            <div className="segmented" role="group" aria-label="Report view mode">
+              <button
+                type="button"
+                className={`segmented-btn ${viewMode === 'table' ? 'active' : ''}`}
+                aria-pressed={viewMode === 'table'}
+                onClick={() => setViewMode('table')}
+              >
+                Table
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${viewMode === 'chart' ? 'active' : ''}`}
+                aria-pressed={viewMode === 'chart'}
+                onClick={() => setViewMode('chart')}
+              >
+                Chart
+              </button>
+            </div>
           </div>
         </div>
 
-        {viewMode === 'chart' ? (
+        {viewMode === 'table' ? (
+          <div className="table-frame">
+            <table className="data-table">
+              <caption>Monthly statistics of income, expense, and balance</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col" className="num-col">Income</th>
+                  <th scope="col" className="num-col">Expense</th>
+                  <th scope="col" className="num-col">Balance</th>
+                  <th scope="col" className="num-col">Needs</th>
+                  <th scope="col" className="num-col">Wants</th>
+                  <th scope="col" className="num-col">Entries</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...months].reverse().map((m) => {
+                  const isSelected = selected?.monthKey === m.monthKey;
+                  const balanceColor =
+                    m.balanceMinor > 0
+                      ? 'var(--success)'
+                      : m.balanceMinor < 0
+                        ? 'var(--error)'
+                        : 'var(--text-muted)';
+                  return (
+                    <tr
+                      key={m.monthKey}
+                      onClick={() => setSelectedMonthKey(m.monthKey)}
+                      style={{
+                        cursor: 'pointer',
+                        background: isSelected ? 'var(--selected-bg)' : undefined,
+                      }}
+                    >
+                      <td>
+                        <strong>{m.label}</strong>
+                      </td>
+                      <td className="num-col">{formatMoney(m.incomeMinor, settings.currencySymbol)}</td>
+                      <td className="num-col">{formatMoney(m.expenseMinor, settings.currencySymbol)}</td>
+                      <td className="num-col" style={{ color: balanceColor, fontWeight: 600 }}>
+                        {formatSignedMoney(m.balanceMinor, settings.currencySymbol)}
+                      </td>
+                      <td className="num-col muted">{formatMoney(m.needsMinor, settings.currencySymbol)}</td>
+                      <td className="num-col muted">{formatMoney(m.wantsMinor, settings.currencySymbol)}</td>
+                      <td className="num-col muted">{m.entryCount}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border)' }}>
+                  <td>Total</td>
+                  <td className="num-col">{formatMoney(totalIncomeMinor, settings.currencySymbol)}</td>
+                  <td className="num-col">{formatMoney(totalExpenseMinor, settings.currencySymbol)}</td>
+                  <td
+                    className="num-col"
+                    style={{ color: totalBalanceMinor >= 0 ? 'var(--success)' : 'var(--error)' }}
+                  >
+                    {formatSignedMoney(totalBalanceMinor, settings.currencySymbol)}
+                  </td>
+                  <td className="num-col">{formatMoney(totalNeedsMinor, settings.currencySymbol)}</td>
+                  <td className="num-col">{formatMoney(totalWantsMinor, settings.currencySymbol)}</td>
+                  <td className="num-col">{totalEntries}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
           <>
             <div className="legend-row">
               <span className="legend-item">
@@ -96,69 +402,74 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
               </span>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--accent)' }} />
-                Spent
+                Expense
               </span>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--secondary)' }} />
-                Saved
+                Balance (abs)
               </span>
             </div>
 
-            <div style={{ minHeight: 260 }}>
+            <div style={{ overflowX: 'auto', minHeight: 260 }}>
               <svg
-                viewBox="0 0 420 164"
+                viewBox={`0 0 ${svgWidth} 164`}
                 width="100%"
                 height="240"
+                style={{ minWidth: Math.min(svgWidth, 420) }}
                 role="img"
-                aria-label="Bar chart of income, spent, and saved for the last 6 months"
+                aria-label="Bar chart of monthly income, expense, and balance"
               >
                 {[0, 0.5, 1].map((ratio) => {
                   const y = Math.round(chartBottom - ratio * chartHeight);
-                  const val = Math.round(maxVal * ratio);
+                  const valMajor = Math.round((maxVal * ratio) / 100);
+                  const compactLabel =
+                    valMajor >= 1000
+                      ? `${settings.currencySymbol}${(valMajor / 1000).toFixed(valMajor % 1000 === 0 ? 0 : 1)}k`
+                      : `${settings.currencySymbol}${valMajor}`;
                   return (
                     <g key={ratio}>
                       <line
-                        x1="48"
+                        x1="54"
                         y1={y}
-                        x2="412"
+                        x2={svgWidth - 8}
                         y2={y}
                         stroke={ratio === 0 ? 'var(--border)' : 'var(--border-subtle)'}
                         strokeDasharray={ratio === 0 ? undefined : '3 3'}
                       />
                       <text
-                        x="44"
+                        x="50"
                         y={y + 4}
                         textAnchor="end"
                         fontSize="10"
                         fill="var(--text-muted)"
                       >
-                        {formatMoney(val, settings.currencySymbol)}
+                        {compactLabel}
                       </text>
                     </g>
                   );
                 })}
 
                 {months.map((m, idx) => {
-                  const groupX = 56 + idx * 59;
+                  const groupX = 58 + idx * 60;
                   const incH = Math.round((m.incomeMinor / maxVal) * chartHeight);
-                  const spentH = Math.round((m.spentMinor / maxVal) * chartHeight);
-                  const savedH = Math.round((m.savedMinor / maxVal) * chartHeight);
-                  const isSelected = idx === selectedIdx;
+                  const expH = Math.round((m.expenseMinor / maxVal) * chartHeight);
+                  const balH = Math.round((Math.abs(m.balanceMinor) / maxVal) * chartHeight);
+                  const isSelected = selected?.monthKey === m.monthKey;
 
                   return (
                     <g
                       key={m.monthKey}
                       tabIndex={0}
                       role="button"
-                      aria-label={`${m.label}: Income ${formatMoney(m.incomeMinor, settings.currencySymbol)}, Spent ${formatMoney(m.spentMinor, settings.currencySymbol)}, Saved ${formatMoney(m.savedMinor, settings.currencySymbol)}`}
+                      aria-label={`${m.label}: Income ${formatMoney(m.incomeMinor, settings.currencySymbol)}, Expense ${formatMoney(m.expenseMinor, settings.currencySymbol)}, Balance ${formatSignedMoney(m.balanceMinor, settings.currencySymbol)}`}
                       style={{ cursor: 'pointer', outline: 'none' }}
-                      onClick={() => setSelectedIdx(idx)}
-                      onMouseEnter={() => setSelectedIdx(idx)}
-                      onFocus={() => setSelectedIdx(idx)}
+                      onClick={() => setSelectedMonthKey(m.monthKey)}
+                      onMouseEnter={() => setSelectedMonthKey(m.monthKey)}
+                      onFocus={() => setSelectedMonthKey(m.monthKey)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setSelectedIdx(idx);
+                          setSelectedMonthKey(m.monthKey);
                         }
                       }}
                     >
@@ -182,81 +493,92 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                       />
                       <rect
                         x={groupX + 15}
-                        y={chartBottom - spentH}
+                        y={chartBottom - expH}
                         width="13"
-                        height={spentH}
+                        height={expH}
                         rx="3"
                         fill="var(--accent)"
                       />
                       <rect
                         x={groupX + 30}
-                        y={chartBottom - savedH}
+                        y={chartBottom - balH}
                         width="13"
-                        height={savedH}
+                        height={balH}
                         rx="3"
-                        fill="var(--secondary)"
+                        fill={m.balanceMinor >= 0 ? 'var(--secondary)' : 'var(--error)'}
                       />
                       <text
                         x={groupX + 21}
                         y="154"
                         textAnchor="middle"
-                        fontSize="11"
+                        fontSize="10"
                         fontWeight={isSelected ? '700' : '500'}
                         fill={isSelected ? 'var(--text)' : 'var(--text-muted)'}
                       >
-                        {m.label}
+                        {m.label.split(' ')[0]}
                       </text>
                     </g>
                   );
                 })}
               </svg>
             </div>
-
-            {selected && (
-              <div className="chart-tooltip tabular-nums" aria-live="polite">
-                <strong>{selected.label}</strong>
-                <span>
-                  Income: <strong>{formatMoney(selected.incomeMinor, settings.currencySymbol)}</strong>
-                </span>
-                <span>
-                  Spent: <strong>{formatMoney(selected.spentMinor, settings.currencySymbol)}</strong>
-                </span>
-                <span style={{ color: 'var(--success)' }}>
-                  Saved: <strong>{formatMoney(selected.savedMinor, settings.currencySymbol)}</strong>
-                </span>
-              </div>
-            )}
           </>
-        ) : (
-          <div className="table-frame">
-            <table className="data-table">
-              <caption>6-month income, spending, and savings breakdown</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Month</th>
-                  <th scope="col" className="num-col">Income</th>
-                  <th scope="col" className="num-col">Spent</th>
-                  <th scope="col" className="num-col">Saved</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...months].reverse().map((m) => (
-                  <tr key={m.monthKey}>
-                    <td>
-                      <strong>{m.label}</strong>
-                    </td>
-                    <td className="num-col">{formatMoney(m.incomeMinor, settings.currencySymbol)}</td>
-                    <td className="num-col">{formatMoney(m.spentMinor, settings.currencySymbol)}</td>
-                    <td className="num-col" style={{ color: 'var(--success)', fontWeight: 600 }}>
-                      {formatMoney(m.savedMinor, settings.currencySymbol)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         )}
       </section>
+
+      {selected && (
+        <section className="card" aria-labelledby="month-detail-heading">
+          <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 id="month-detail-heading" className="h3">
+                {selected.label} — Month Breakdown
+              </h2>
+              <div className="muted">
+                {selected.cycleCount} income {selected.cycleCount === 1 ? 'cycle' : 'cycles'} ·{' '}
+                {selected.entryCount} spend {selected.entryCount === 1 ? 'entry' : 'entries'}
+              </div>
+            </div>
+            <div className="btn-group tabular-nums">
+              <span className="badge">
+                Income: {formatMoney(selected.incomeMinor, settings.currencySymbol)}
+              </span>
+              <span className="badge">
+                Expense: {formatMoney(selected.expenseMinor, settings.currencySymbol)}
+              </span>
+              <span
+                className="badge"
+                style={{
+                  color: selected.balanceMinor >= 0 ? 'var(--success)' : 'var(--error)',
+                  fontWeight: 600,
+                }}
+              >
+                Balance: {formatSignedMoney(selected.balanceMinor, settings.currencySymbol)}
+              </span>
+            </div>
+          </div>
+
+          {selectedMonthCategories.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              No expense entries logged in {selected.label}.
+            </p>
+          ) : (
+            <div className="stack-tight">
+              {selectedMonthCategories.map((cat) => (
+                <div key={cat.category} className="list-item list-item-row">
+                  <div className="btn-group" style={{ gap: 8 }}>
+                    <strong>{cat.category}</strong>
+                    <span className="badge">{cat.bucket}</span>
+                  </div>
+                  <div className="tabular-nums">
+                    <strong>{formatMoney(cat.amountMinor, settings.currencySymbol)}</strong>{' '}
+                    <span className="muted">({cat.percentage}%)</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

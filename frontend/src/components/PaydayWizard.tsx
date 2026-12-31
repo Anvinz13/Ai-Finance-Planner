@@ -74,7 +74,7 @@ export function PaydayWizard({
   return (
     <section className="card">
       <div className="row">
-        <h2 className="h3">5-Minute Payday Plan</h2>
+        <h2 className="h3">Setup Progress</h2>
         <span className="badge badge-accent tabular-nums">Step {step} of 5</span>
       </div>
 
@@ -223,7 +223,7 @@ export function PaydayWizard({
             3. Bills due ({bills.filter((b) => !b.isPaid).length} unpaid)
           </span>
           <p className="muted" style={{ margin: 0 }}>
-            Bills are taken out of your Needs budget first.
+            Bills are taken out of your Needs budget first. Review or add bills, then tap Resume Payday Plan.
           </p>
           <div>
             <button type="button" className="btn" onClick={onGoBills}>
@@ -249,12 +249,13 @@ export function PaydayWizard({
         <div className="stack">
           <div className="field">
             <label htmlFor="wizard-daily-limit" className="field-label">
-              4. Set daily spending limit (optional)
+              4. Set daily spending limit ({settings.currencySymbol}, optional)
             </label>
             <input
               id="wizard-daily-limit"
               className="input tabular-nums"
               type="number"
+              inputMode="decimal"
               placeholder="Leave blank for automatic daily limit"
               value={dailyLimitText}
               onChange={(e) => updateDraft({ dailyLimitText: e.target.value })}

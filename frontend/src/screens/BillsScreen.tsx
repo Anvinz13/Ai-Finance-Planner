@@ -36,6 +36,16 @@ interface Props {
     dueDate: string;
     repeat: BillRepeat;
   }) => void;
+  onUpdateBill: (
+    id: string,
+    updates: {
+      name: string;
+      category: BillCategory;
+      amountMinor: number;
+      dueDate: string;
+      repeat: BillRepeat;
+    },
+  ) => void;
   onMarkPaid: (bill: Bill) => void;
   onDeleteBill: (id: string) => void;
   onGoSplit: () => void;
@@ -78,6 +88,7 @@ export function BillsScreen({
   paydayDraftStep,
   onResumePayday,
   onAddBill,
+  onUpdateBill,
   onMarkPaid,
   onDeleteBill,
   onGoSplit,
@@ -97,6 +108,7 @@ export function BillsScreen({
     'active' | 'nextMonth' | 'thisMonth' | 'lastMonth' | 'customMonth'
   >('active');
   const [selectedMonth, setSelectedMonth] = useState(() => todayIso().slice(0, 7));
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const today = todayIso();
@@ -115,6 +127,48 @@ export function BillsScreen({
   const { dueToday, dueSoon } = getDueBillAlerts(bills, today);
   const pendingSplits = getPendingSplitItems(expenseSplits);
   const pendingSplitsTotalMinor = pendingSplits.reduce((sum, item) => sum + item.remainingMinor, 0);
+
+  const resetForm = () => {
+    setEditingBillId(null);
+    setName('');
+    setCategory(isNeeds ? 'Groceries' : 'Rent');
+    setAmountText('');
+    setDueDate(todayIso());
+    setNeedMonth(todayIso().slice(0, 7));
+    setRepeat('Monthly');
+    setCustomEvery('28');
+    setCustomUnit('days');
+    setError('');
+  };
+
+  const handleStartEdit = (b: Bill) => {
+    setEditingBillId(b.id);
+    setName(b.name);
+    setCategory(b.category);
+    setAmountText(String(b.amountMinor / 100));
+    if (isNeeds) {
+      setNeedMonth(b.dueDate.slice(0, 7));
+    } else {
+      setDueDate(b.dueDate);
+    }
+    const customMatch = /^Every (\d+) (day|days|week|weeks|month|months|year|years)$/i.exec(
+      b.repeat,
+    );
+    if (customMatch) {
+      setRepeat('__custom__');
+      setCustomEvery(customMatch[1]);
+      const unitRaw = customMatch[2].toLowerCase();
+      const pluralUnit = (unitRaw.endsWith('s') ? unitRaw : `${unitRaw}s`) as
+        | 'days'
+        | 'weeks'
+        | 'months'
+        | 'years';
+      setCustomUnit(pluralUnit);
+    } else {
+      setRepeat(b.repeat);
+    }
+    setError('');
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,13 +189,26 @@ export function BillsScreen({
       resolvedRepeat = `Every ${n} ${unitLabel}`;
     }
 
+    const nextDueDate = isNeeds ? `${needMonth}-01` : dueDate;
     setError('');
+    if (editingBillId) {
+      onUpdateBill(editingBillId, {
+        name: name.trim(),
+        category,
+        amountMinor,
+        dueDate: nextDueDate,
+        repeat: resolvedRepeat,
+      });
+      resetForm();
+      return;
+    }
+
     onAddBill({
       kind: isNeeds ? 'Need' : 'Bill',
       name: name.trim(),
       category,
       amountMinor,
-      dueDate: isNeeds ? `${needMonth}-01` : dueDate,
+      dueDate: nextDueDate,
       repeat: resolvedRepeat,
     });
     setName('');
@@ -160,6 +227,7 @@ export function BillsScreen({
     (isNeeds ? b.dueDate.slice(0, 7) > thisMonthKey : daysBetweenIso(today, b.dueDate) > 3);
 
   const activeBills = sorted.filter((b) => !isWaitingNextCycle(b));
+  const activeTotalMinor = activeBills.reduce((sum, b) => sum + b.amountMinor, 0);
   const scheduledRecurring = sorted.filter(isWaitingNextCycle);
   const futurePlannedItems = isFutureView
     ? sorted.filter((b) => b.dueDate.slice(0, 7) === targetFutureMonthKey)
@@ -232,9 +300,12 @@ export function BillsScreen({
       {!isNeeds && (dueToday.length > 0 || dueSoon.length > 0) && (
         <div className="banner banner-warn" role="status">
           <span>
-            {dueToday.length > 0
-              ? `Due today: ${dueToday.map((b) => b.name).join(', ')}`
-              : `Due in 3 days: ${dueSoon.map((b) => b.name).join(', ')}`}
+            {[
+              dueToday.length > 0 ? `Due today: ${dueToday.map((b) => b.name).join(', ')}` : '',
+              dueSoon.length > 0 ? `Due in 3 days: ${dueSoon.map((b) => b.name).join(', ')}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
         </div>
       )}
@@ -284,9 +355,17 @@ export function BillsScreen({
         </section>
       )}
 
-      <div className="workbench-split">
+      <div className="mobile-list-first">
         <form className="card" onSubmit={handleSubmit} noValidate>
-          <h2 className="h3">{isNeeds ? 'Add Need' : 'Add Bill'}</h2>
+          <h2 className="h3">
+            {editingBillId
+              ? isNeeds
+                ? 'Edit Need'
+                : 'Edit Bill'
+              : isNeeds
+                ? 'Add Need'
+                : 'Add Bill'}
+          </h2>
 
           <div className="field">
             <label htmlFor="bill-name" className="field-label">
@@ -323,6 +402,9 @@ export function BillsScreen({
                     {opt.label}
                   </option>
                 ))}
+                {!categoryOptions.some((opt) => opt.value === category) && (
+                  <option value={category}>{category}</option>
+                )}
               </select>
             </div>
             <div className="field">
@@ -443,9 +525,20 @@ export function BillsScreen({
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary btn-block-mobile">
-            {isNeeds ? 'Add Need' : 'Add Bill'}
-          </button>
+          <div className="btn-group">
+            <button type="submit" className="btn btn-primary btn-block-mobile">
+              {editingBillId ? 'Save Changes' : isNeeds ? 'Add Need' : 'Add Bill'}
+            </button>
+            {editingBillId && (
+              <button
+                type="button"
+                className="btn btn-block-mobile"
+                onClick={resetForm}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
         </form>
 
         <section className="card">
@@ -478,9 +571,11 @@ export function BillsScreen({
               </h2>
               <div className="muted tabular-nums">
                 {billView === 'active'
-                  ? isNeeds
-                    ? 'Deducted from your Needs budget when marked done'
-                    : 'Paid from your Needs budget first'
+                  ? `${activeBills.length} ${isNeeds ? 'active' : 'due'} · ${formatMoney(activeTotalMinor, settings.currencySymbol)} total · ${
+                      isNeeds
+                        ? 'Deducted from your Needs budget when marked done'
+                        : 'Paid from your Needs budget first'
+                    }`
                   : isFutureView
                     ? `${futurePlannedItems.length} planned · ${formatMoney(futurePlannedTotalMinor, settings.currencySymbol)} total`
                     : `${paidBillsForMonth.length} ${isNeeds ? 'done' : 'paid'} · ${formatMoney(paidMonthTotalMinor, settings.currencySymbol)} total`}
@@ -489,7 +584,7 @@ export function BillsScreen({
           </div>
 
           <div className="row" style={{ gap: 12 }}>
-            <div className="segmented" role="group" aria-label={isNeeds ? 'Filter needs view' : 'Filter bills view'}>
+            <div className="segmented-scroll" role="group" aria-label={isNeeds ? 'Filter needs view' : 'Filter bills view'}>
               <button
                 type="button"
                 className={`segmented-btn ${billView === 'active' ? 'active' : ''}`}
@@ -588,8 +683,18 @@ export function BillsScreen({
                       </button>
                       <button
                         type="button"
+                        className="btn btn-nowrap"
+                        onClick={() => handleStartEdit(b)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-danger-outline btn-nowrap"
-                        onClick={() => onDeleteBill(b.id)}
+                        onClick={() => {
+                          if (editingBillId === b.id) resetForm();
+                          onDeleteBill(b.id);
+                        }}
                       >
                         Delete
                       </button>
@@ -638,8 +743,8 @@ export function BillsScreen({
                     ? 'All active needs are done. Recurring needs will reappear here when their next month starts.'
                     : 'All active bills are paid. Recurring bills will reappear here 3 days before their next due date.'
                   : isNeeds
-                    ? 'No active needs. Add groceries, household items, or planned needs on the left.'
-                    : 'No active bills. Add recurring rent, EMI, or utility bills on the left.'}
+                    ? 'No active needs. Add groceries, household items, or planned needs using the Add form.'
+                    : 'No active bills. Add recurring rent, EMI, or utility bills using the Add form.'}
               </p>
             </div>
           ) : (
@@ -655,7 +760,9 @@ export function BillsScreen({
                   ) : (
                     <span className="badge">Upcoming</span>
                   )
-                ) : daysLeft <= 0 ? (
+                ) : daysLeft < 0 ? (
+                  <span className="badge badge-bad">Overdue by {Math.abs(daysLeft)}d</span>
+                ) : daysLeft === 0 ? (
                   <span className="badge badge-bad">Due today</span>
                 ) : daysLeft <= 3 ? (
                   <span className="badge badge-warn">Due in {daysLeft}d</span>
@@ -691,8 +798,18 @@ export function BillsScreen({
                       </button>
                       <button
                         type="button"
+                        className="btn btn-nowrap"
+                        onClick={() => handleStartEdit(b)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-danger-outline btn-nowrap"
-                        onClick={() => onDeleteBill(b.id)}
+                        onClick={() => {
+                          if (editingBillId === b.id) resetForm();
+                          onDeleteBill(b.id);
+                        }}
                       >
                         Delete
                       </button>

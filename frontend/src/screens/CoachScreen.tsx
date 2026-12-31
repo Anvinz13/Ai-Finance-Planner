@@ -119,7 +119,7 @@ export function CoachScreen({ settings, cycles, spends, goals, overrides }: Prop
   };
 
   return (
-    <div className="two-col-grid">
+    <div className="mobile-list-first">
       <section className="card">
         <div className="row">
           <h2 className="h3">Offline Money Coach</h2>

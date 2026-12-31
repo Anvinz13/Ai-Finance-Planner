@@ -47,7 +47,7 @@ export function GoalsScreen({
   const [linked, setLinked] = useState(true);
   const [error, setError] = useState('');
   const [addingGoalId, setAddingGoalId] = useState<string | null>(null);
-  const [addAmountText, setAddAmountText] = useState('500');
+  const [addAmountText, setAddAmountText] = useState('');
   const [addError, setAddError] = useState('');
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -93,7 +93,7 @@ export function GoalsScreen({
         </section>
       )}
 
-      <div className="workbench-split">
+      <div className="mobile-list-first">
         <form className="card" onSubmit={handleSubmit} noValidate>
           <h2 className="h3">Add Saving Goal</h2>
 
@@ -358,7 +358,7 @@ export function GoalsScreen({
                         setAddError('');
                         onAddProgress(g, minor);
                         setAddingGoalId(null);
-                        setAddAmountText('500');
+                        setAddAmountText('');
                       }}
                     >
                       <div className="field">
@@ -371,6 +371,7 @@ export function GoalsScreen({
                           type="number"
                           inputMode="decimal"
                           step="0.01"
+                          placeholder="e.g. 500"
                           aria-invalid={addError ? 'true' : undefined}
                           value={addAmountText}
                           onChange={(e) => setAddAmountText(e.target.value)}
@@ -405,7 +406,7 @@ export function GoalsScreen({
                         onClick={() => {
                           setEditingGoalId(null);
                           setAddingGoalId(g.id);
-                          setAddAmountText('500');
+                          setAddAmountText('');
                           setAddError('');
                         }}
                       >

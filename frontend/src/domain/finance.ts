@@ -8,6 +8,7 @@ import type {
   PaydayCycle,
   PetrolExpense,
   SavingGoal,
+  SpendBucket,
   SpendEntry,
   SplitParticipant,
   UserSettings,
@@ -238,6 +239,125 @@ export interface MonthlySummary {
   incomeMinor: number;
   spentMinor: number;
   savedMinor: number;
+}
+
+export interface MonthlyStatistic {
+  monthKey: string; // YYYY-MM
+  label: string;
+  incomeMinor: number;
+  expenseMinor: number;
+  balanceMinor: number;
+  needsMinor: number;
+  wantsMinor: number;
+  entryCount: number;
+  cycleCount: number;
+}
+
+export interface CategoryBreakdownItem {
+  category: string;
+  bucket: SpendBucket;
+  amountMinor: number;
+  count: number;
+  percentage: number;
+}
+
+export function getMonthlyStatistics(
+  cycles: PaydayCycle[],
+  spends: SpendEntry[],
+  monthsCount: number | 'all' = 6,
+  today = todayIso(),
+): MonthlyStatistic[] {
+  const [y, m] = today.split('-').map(Number);
+  const activeCycles = cycles.filter((c) => !c.isDeleted);
+  const activeSpends = spends.filter((s) => !s.isDeleted && !s.isNoSpend);
+
+  let totalMonths = typeof monthsCount === 'number' ? monthsCount : 6;
+  if (monthsCount === 'all') {
+    const allMonthKeys = [
+      ...activeCycles.map((c) => c.paydayDate.slice(0, 7)),
+      ...activeSpends.map((s) => s.spendDate.slice(0, 7)),
+      today.slice(0, 7),
+    ].filter((k) => /^\d{4}-\d{2}$/.test(k));
+    const earliest = allMonthKeys.sort()[0] ?? today.slice(0, 7);
+    const [ey, em] = earliest.split('-').map(Number);
+    totalMonths = Math.max(6, (y - ey) * 12 + (m - em) + 1);
+    totalMonths = Math.min(totalMonths, 36);
+  }
+
+  const result: MonthlyStatistic[] = [];
+
+  for (let i = totalMonths - 1; i >= 0; i--) {
+    const dt = new Date(y, m - 1 - i, 1);
+    const monthKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const label = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+
+    const monthCycles = activeCycles.filter((c) => c.paydayDate.startsWith(monthKey));
+    const monthSpends = activeSpends.filter((s) => s.spendDate.startsWith(monthKey));
+
+    const incomeMinor = monthCycles.reduce((sum, c) => sum + c.salaryMinor, 0);
+    const expenseMinor = monthSpends.reduce((sum, s) => sum + s.amountMinor, 0);
+    const needsMinor = monthSpends
+      .filter((s) => s.bucket === 'Needs')
+      .reduce((sum, s) => sum + s.amountMinor, 0);
+    const wantsMinor = monthSpends
+      .filter((s) => s.bucket === 'Wants')
+      .reduce((sum, s) => sum + s.amountMinor, 0);
+
+    result.push({
+      monthKey,
+      label,
+      incomeMinor,
+      expenseMinor,
+      balanceMinor: incomeMinor - expenseMinor,
+      needsMinor,
+      wantsMinor,
+      entryCount: monthSpends.length,
+      cycleCount: monthCycles.length,
+    });
+  }
+
+  return result;
+}
+
+export function getExpenseByCategory(
+  spends: SpendEntry[],
+  startDate?: string,
+  endDate?: string,
+): CategoryBreakdownItem[] {
+  const filtered = spends.filter((s) => {
+    if (s.isDeleted || s.isNoSpend) return false;
+    if (startDate && s.spendDate < startDate) return false;
+    if (endDate && s.spendDate > endDate) return false;
+    return true;
+  });
+
+  const totalMinor = filtered.reduce((sum, s) => sum + s.amountMinor, 0);
+  const byCategory = new Map<string, { bucket: SpendBucket; amountMinor: number; count: number }>();
+
+  for (const s of filtered) {
+    const key = s.category.trim() || 'Other';
+    const existing = byCategory.get(key);
+    if (existing) {
+      existing.amountMinor += s.amountMinor;
+      existing.count += 1;
+    } else {
+      byCategory.set(key, {
+        bucket: s.bucket,
+        amountMinor: s.amountMinor,
+        count: 1,
+      });
+    }
+  }
+
+  return Array.from(byCategory.entries())
+    .map(([category, info]) => ({
+      category,
+      bucket: info.bucket,
+      amountMinor: info.amountMinor,
+      count: info.count,
+      percentage: totalMinor > 0 ? Math.round((info.amountMinor / totalMinor) * 100) : 0,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
 }
 
 export function getLast6MonthsSummary(

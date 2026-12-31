@@ -1,5 +1,38 @@
-import { useState } from 'react';
-import { CloseIcon } from '../components/Icons';
+import { useState, type ReactNode } from 'react';
+import {
+  BagIcon,
+  BillsIcon,
+  BoltIcon,
+  BookIcon,
+  BusIcon,
+  CartIcon,
+  CloseIcon,
+  CoffeeIcon,
+  DumbbellIcon,
+  FilmIcon,
+  FoodIcon,
+  GameIcon,
+  GiftIcon,
+  HeartIcon,
+  HomeIcon,
+  MusicIcon,
+  PawIcon,
+  PetrolIcon,
+  PhoneIcon,
+  PillIcon,
+  PlaneIcon,
+  PlusIcon,
+  ScissorsIcon,
+  SearchIcon,
+  ShirtIcon,
+  SparkleIcon,
+  TagIcon,
+  TaxiIcon,
+  TrashIcon,
+  WaterIcon,
+  WifiIcon,
+  WrenchIcon,
+} from '../components/Icons';
 import {
   addDaysIso,
   formatDate,
@@ -15,15 +48,151 @@ import type {
   UserSettings,
 } from '../types/models';
 
-const QUICK_CATEGORIES: { label: string; bucket: SpendBucket }[] = [
-  { label: 'Food', bucket: 'Wants' },
-  { label: 'Groceries', bucket: 'Needs' },
-  { label: 'Petrol', bucket: 'Needs' },
-  { label: 'Transport', bucket: 'Needs' },
-  { label: 'Shopping', bucket: 'Wants' },
-  { label: 'Health', bucket: 'Needs' },
-  { label: 'Fun', bucket: 'Wants' },
+type SpendIconKey =
+  | 'food'
+  | 'coffee'
+  | 'cart'
+  | 'petrol'
+  | 'bus'
+  | 'taxi'
+  | 'bag'
+  | 'heart'
+  | 'pill'
+  | 'game'
+  | 'bills'
+  | 'home'
+  | 'bolt'
+  | 'water'
+  | 'wifi'
+  | 'phone'
+  | 'film'
+  | 'music'
+  | 'shirt'
+  | 'scissors'
+  | 'dumbbell'
+  | 'wrench'
+  | 'paw'
+  | 'book'
+  | 'gift'
+  | 'plane'
+  | 'sparkle'
+  | 'tag';
+
+interface SpendPresetTile {
+  id: string;
+  label: string;
+  bucket: SpendBucket;
+  icon: SpendIconKey;
+  defaultAmountMinor?: number | null;
+  isCustom?: boolean;
+}
+
+const ICON_OPTIONS: { key: SpendIconKey; label: string; render: (size?: number) => ReactNode }[] = [
+  { key: 'food', label: 'Food', render: (size = 20) => <FoodIcon size={size} /> },
+  { key: 'coffee', label: 'Coffee', render: (size = 20) => <CoffeeIcon size={size} /> },
+  { key: 'cart', label: 'Groceries', render: (size = 20) => <CartIcon size={size} /> },
+  { key: 'petrol', label: 'Petrol', render: (size = 20) => <PetrolIcon size={size} /> },
+  { key: 'bus', label: 'Transport', render: (size = 20) => <BusIcon size={size} /> },
+  { key: 'taxi', label: 'Cab / Auto', render: (size = 20) => <TaxiIcon size={size} /> },
+  { key: 'bag', label: 'Shopping', render: (size = 20) => <BagIcon size={size} /> },
+  { key: 'heart', label: 'Health', render: (size = 20) => <HeartIcon size={size} /> },
+  { key: 'pill', label: 'Medicine', render: (size = 20) => <PillIcon size={size} /> },
+  { key: 'game', label: 'Fun', render: (size = 20) => <GameIcon size={size} /> },
+  { key: 'bills', label: 'Bills', render: (size = 20) => <BillsIcon size={size} /> },
+  { key: 'home', label: 'Home', render: (size = 20) => <HomeIcon size={size} /> },
+  { key: 'bolt', label: 'Electricity', render: (size = 20) => <BoltIcon size={size} /> },
+  { key: 'water', label: 'Water', render: (size = 20) => <WaterIcon size={size} /> },
+  { key: 'wifi', label: 'Internet', render: (size = 20) => <WifiIcon size={size} /> },
+  { key: 'phone', label: 'Recharge', render: (size = 20) => <PhoneIcon size={size} /> },
+  { key: 'film', label: 'Movies', render: (size = 20) => <FilmIcon size={size} /> },
+  { key: 'music', label: 'Music', render: (size = 20) => <MusicIcon size={size} /> },
+  { key: 'shirt', label: 'Clothes', render: (size = 20) => <ShirtIcon size={size} /> },
+  { key: 'scissors', label: 'Salon', render: (size = 20) => <ScissorsIcon size={size} /> },
+  { key: 'dumbbell', label: 'Gym', render: (size = 20) => <DumbbellIcon size={size} /> },
+  { key: 'wrench', label: 'Repair', render: (size = 20) => <WrenchIcon size={size} /> },
+  { key: 'paw', label: 'Pets', render: (size = 20) => <PawIcon size={size} /> },
+  { key: 'book', label: 'Study', render: (size = 20) => <BookIcon size={size} /> },
+  { key: 'gift', label: 'Gifts', render: (size = 20) => <GiftIcon size={size} /> },
+  { key: 'plane', label: 'Travel', render: (size = 20) => <PlaneIcon size={size} /> },
+  { key: 'sparkle', label: 'Personal', render: (size = 20) => <SparkleIcon size={size} /> },
+  { key: 'tag', label: 'Other', render: (size = 20) => <TagIcon size={size} /> },
 ];
+
+function renderSpendIcon(key: SpendIconKey, size = 20): ReactNode {
+  const found = ICON_OPTIONS.find((opt) => opt.key === key);
+  return found ? found.render(size) : <TagIcon size={size} />;
+}
+
+function resolveCategoryIconKey(category: string, customTiles: SpendPresetTile[]): SpendIconKey {
+  const custom = customTiles.find((t) => t.label.toLowerCase() === category.toLowerCase());
+  if (custom) return custom.icon;
+  const preset = [...PRIMARY_TILES, ...MORE_TILES].find(
+    (t) => t.label.toLowerCase() === category.toLowerCase(),
+  );
+  return preset?.icon ?? 'tag';
+}
+
+const PRIMARY_TILES: SpendPresetTile[] = [
+  { id: 'preset-food', label: 'Food', bucket: 'Wants', icon: 'food' },
+  { id: 'preset-coffee', label: 'Coffee / Tea', bucket: 'Wants', icon: 'coffee' },
+  { id: 'preset-groceries', label: 'Groceries', bucket: 'Needs', icon: 'cart' },
+  { id: 'preset-petrol', label: 'Petrol', bucket: 'Needs', icon: 'petrol' },
+  { id: 'preset-transport', label: 'Transport', bucket: 'Needs', icon: 'bus' },
+  { id: 'preset-taxi', label: 'Cab / Auto', bucket: 'Needs', icon: 'taxi' },
+  { id: 'preset-shopping', label: 'Shopping', bucket: 'Wants', icon: 'bag' },
+  { id: 'preset-health', label: 'Health', bucket: 'Needs', icon: 'heart' },
+  { id: 'preset-medicine', label: 'Medicine', bucket: 'Needs', icon: 'pill' },
+  { id: 'preset-snacks', label: 'Snacks', bucket: 'Wants', icon: 'coffee' },
+  { id: 'preset-recharge', label: 'Recharge', bucket: 'Needs', icon: 'phone' },
+  { id: 'preset-fun', label: 'Fun', bucket: 'Wants', icon: 'game' },
+];
+
+const MORE_TILES: SpendPresetTile[] = [
+  { id: 'more-bills', label: 'Bills', bucket: 'Needs', icon: 'bills' },
+  { id: 'more-home', label: 'Rent / Home', bucket: 'Needs', icon: 'home' },
+  { id: 'more-electricity', label: 'Electricity', bucket: 'Needs', icon: 'bolt' },
+  { id: 'more-water', label: 'Water', bucket: 'Needs', icon: 'water' },
+  { id: 'more-wifi', label: 'Internet / WiFi', bucket: 'Needs', icon: 'wifi' },
+  { id: 'more-movies', label: 'Movies / OTT', bucket: 'Wants', icon: 'film' },
+  { id: 'more-music', label: 'Music', bucket: 'Wants', icon: 'music' },
+  { id: 'more-clothes', label: 'Clothes', bucket: 'Wants', icon: 'shirt' },
+  { id: 'more-salon', label: 'Salon', bucket: 'Wants', icon: 'scissors' },
+  { id: 'more-gym', label: 'Gym / Fitness', bucket: 'Needs', icon: 'dumbbell' },
+  { id: 'more-repair', label: 'Repair', bucket: 'Needs', icon: 'wrench' },
+  { id: 'more-pets', label: 'Pets', bucket: 'Needs', icon: 'paw' },
+  { id: 'more-books', label: 'Books / Study', bucket: 'Needs', icon: 'book' },
+  { id: 'more-gifts', label: 'Gifts', bucket: 'Wants', icon: 'gift' },
+  { id: 'more-travel', label: 'Travel', bucket: 'Wants', icon: 'plane' },
+  { id: 'more-other', label: 'Other', bucket: 'Wants', icon: 'tag' },
+];
+
+const CUSTOM_TILES_STORAGE_KEY = 'afp-custom-spend-tiles';
+
+function loadCustomTiles(): SpendPresetTile[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TILES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SpendPresetTile =>
+        typeof item?.id === 'string' &&
+        typeof item?.label === 'string' &&
+        (item?.bucket === 'Needs' || item?.bucket === 'Wants') &&
+        typeof item?.icon === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomTiles(tiles: SpendPresetTile[]): void {
+  try {
+    localStorage.setItem(CUSTOM_TILES_STORAGE_KEY, JSON.stringify(tiles));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 interface Props {
   settings: UserSettings;
@@ -66,7 +235,16 @@ export function SpendLogScreen({
   onOpenPaydayWizard,
   onOpenPetrolScreen,
 }: Props) {
-  const [selectedCat, setSelectedCat] = useState(QUICK_CATEGORIES[0]);
+  const [customTiles, setCustomTiles] = useState<SpendPresetTile[]>(() => loadCustomTiles());
+  const [selectedTile, setSelectedTile] = useState<SpendPresetTile>(PRIMARY_TILES[0]);
+  const [showMoreTiles, setShowMoreTiles] = useState(false);
+  const [showCreateTile, setShowCreateTile] = useState(false);
+  const [newTileCaption, setNewTileCaption] = useState('');
+  const [newTileIcon, setNewTileIcon] = useState<SpendIconKey>('tag');
+  const [newTileBucket, setNewTileBucket] = useState<SpendBucket>('Wants');
+  const [newTileAmountText, setNewTileAmountText] = useState('');
+  const [newTileError, setNewTileError] = useState('');
+
   const [amountText, setAmountText] = useState('');
   const [note, setNote] = useState('');
   const [petrolLitersText, setPetrolLitersText] = useState('');
@@ -99,14 +277,70 @@ export function SpendLogScreen({
   const isPaydayBlocked =
     activeCycle !== null && !activeCycle.wizardCompleted && !activeCycle.wizardSkipped;
 
-  const isPetrol = selectedCat.label === 'Petrol';
+  const isPetrol = selectedTile.label === 'Petrol';
   const sortedTemplates = [...spendTemplates].sort(
     (a, b) => b.usageCount - a.usageCount || a.name.localeCompare(b.name),
   );
 
+  const visibleTiles = [
+    ...PRIMARY_TILES,
+    ...customTiles,
+    ...(showMoreTiles ? MORE_TILES : []),
+  ];
+
+  const handleSelectTile = (tile: SpendPresetTile) => {
+    setSelectedTile(tile);
+    if (tile.defaultAmountMinor && tile.defaultAmountMinor > 0) {
+      setAmountText((tile.defaultAmountMinor / 100).toFixed(2).replace(/\.00$/, ''));
+    }
+    if (error) setError('');
+  };
+
+  const handleCreateCustomTile = () => {
+    const caption = newTileCaption.trim();
+    if (!caption) {
+      setNewTileError('Enter a caption for this spend icon.');
+      return;
+    }
+    const defaultAmountMinor = newTileAmountText.trim()
+      ? parseMajorToMinor(newTileAmountText)
+      : null;
+    if (newTileAmountText.trim() && (defaultAmountMinor === null || defaultAmountMinor <= 0)) {
+      setNewTileError('Default amount must be greater than 0 or left blank.');
+      return;
+    }
+
+    const created: SpendPresetTile = {
+      id: `custom-${Date.now()}`,
+      label: caption,
+      bucket: newTileBucket,
+      icon: newTileIcon,
+      defaultAmountMinor,
+      isCustom: true,
+    };
+
+    const next = [...customTiles, created];
+    setCustomTiles(next);
+    saveCustomTiles(next);
+    handleSelectTile(created);
+    setNewTileCaption('');
+    setNewTileAmountText('');
+    setNewTileError('');
+    setShowCreateTile(false);
+  };
+
+  const handleDeleteCustomTile = (id: string) => {
+    const next = customTiles.filter((t) => t.id !== id);
+    setCustomTiles(next);
+    saveCustomTiles(next);
+    if (selectedTile.id === id) {
+      setSelectedTile(PRIMARY_TILES[0]);
+    }
+  };
+
   const handleSaveNewTemplate = () => {
     const amountMinor = parseMajorToMinor(amountText);
-    const resolvedName = tplName.trim() || note.trim() || selectedCat.label;
+    const resolvedName = tplName.trim() || note.trim() || selectedTile.label;
     if (amountMinor <= 0) {
       setTplError('Enter an amount above 0 in the form first.');
       return;
@@ -115,8 +349,8 @@ export function SpendLogScreen({
     onSaveTemplate({
       name: resolvedName,
       amountMinor,
-      bucket: selectedCat.bucket,
-      category: selectedCat.label,
+      bucket: selectedTile.bucket,
+      category: selectedTile.label,
       note: note.trim() || null,
     });
     setTplName('');
@@ -151,8 +385,8 @@ export function SpendLogScreen({
     setError('');
     onAddSpend({
       amountMinor,
-      bucket: selectedCat.bucket,
-      category: selectedCat.label,
+      bucket: selectedTile.bucket,
+      category: selectedTile.label,
       note: note.trim() || null,
       spendDate: resolvedLogDate,
       petrolLiters: isPetrol && liters !== null ? Math.round(liters * 100) / 100 : null,
@@ -162,6 +396,11 @@ export function SpendLogScreen({
     setNote('');
     setPetrolLitersText('');
     setPetrolOdoText('');
+    setDatePreset(logDatePreset);
+    if (logDatePreset === 'custom') {
+      setCustomDate(customLogDate);
+    }
+    setVisibleCount(20);
   };
 
   const sortedSpends = [...spends].sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
@@ -199,7 +438,10 @@ export function SpendLogScreen({
       ) : (
         <form className="card" onSubmit={handleSave} noValidate>
           <div className="row">
-            <h2 className="h3">Quick Spend Log</h2>
+            <div>
+              <h2 className="h3">Quick Spend Log</h2>
+              <div className="muted">Tap a category or use a 1-tap template below</div>
+            </div>
             {isPetrol && (
               <button type="button" className="btn" onClick={onOpenPetrolScreen}>
                 Full Petrol Tracker
@@ -207,26 +449,203 @@ export function SpendLogScreen({
             )}
           </div>
 
+          {sortedTemplates.length > 0 && (
+            <div className="spend-quick-templates" aria-label="1-Tap Quick-Add Templates">
+              <div className="spend-quick-templates-header">
+                <span className="spend-quick-templates-title">1-Tap Quick Add</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Tap to log instantly
+                </span>
+              </div>
+              <div className="chip-grid">
+                {sortedTemplates.map((tpl) => (
+                  <div key={tpl.id} className="template-chip">
+                    <button
+                      type="button"
+                      className="template-chip-action"
+                      onClick={() => onUseTemplate(tpl)}
+                    >
+                      + {tpl.name} · {formatMoney(tpl.amountMinor, settings.currencySymbol)}
+                    </button>
+                    <button
+                      type="button"
+                      className="template-chip-remove"
+                      aria-label={`Delete ${tpl.name} template`}
+                      onClick={() => onDeleteTemplate(tpl.id)}
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend className="field-label" style={{ marginBottom: 8 }}>
-              Category (assigns to Needs or Wants)
-            </legend>
-            <div className="chip-grid" role="group" aria-label="Spend category">
-              {QUICK_CATEGORIES.map((c) => (
-                <button
-                  type="button"
-                  key={c.label}
-                  className={`chip ${selectedCat.label === c.label ? 'selected' : ''}`}
-                  aria-pressed={selectedCat.label === c.label}
-                  onClick={() => setSelectedCat(c)}
-                >
-                  {c.label}
-                </button>
-              ))}
+            <div className="row" style={{ marginBottom: 8 }}>
+              <legend className="field-label" style={{ margin: 0 }}>
+                Spend Item (assigns to <span className="badge">{selectedTile.bucket}</span>)
+              </legend>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShowMoreTiles((v) => !v)}
+              >
+                {showMoreTiles ? 'Less' : `More (${MORE_TILES.length})`}
+              </button>
+            </div>
+
+            <div className="spend-tile-grid" role="group" aria-label="Spend icon and caption">
+              {visibleTiles.map((tile) => {
+                const isSelected = selectedTile.id === tile.id;
+                return (
+                  <div key={tile.id} className="spend-tile-wrap">
+                    <button
+                      type="button"
+                      className={`spend-tile ${isSelected ? 'selected' : ''}`}
+                      aria-pressed={isSelected}
+                      onClick={() => handleSelectTile(tile)}
+                    >
+                      <span className="spend-tile-icon">{renderSpendIcon(tile.icon, 20)}</span>
+                      <span className="spend-tile-caption">{tile.label}</span>
+                      {tile.defaultAmountMinor && tile.defaultAmountMinor > 0 ? (
+                        <span className="spend-tile-sub tabular-nums">
+                          {formatMoney(tile.defaultAmountMinor, settings.currencySymbol)}
+                        </span>
+                      ) : null}
+                    </button>
+                    {tile.isCustom && (
+                      <button
+                        type="button"
+                        className="spend-tile-remove"
+                        aria-label={`Remove custom ${tile.label} tile`}
+                        onClick={() => handleDeleteCustomTile(tile.id)}
+                      >
+                        <CloseIcon size={12} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                className="spend-tile spend-tile-dashed"
+                aria-expanded={showCreateTile}
+                onClick={() => {
+                  setNewTileError('');
+                  setShowCreateTile((v) => !v);
+                }}
+              >
+                <span className="spend-tile-icon">
+                  <PlusIcon size={20} />
+                </span>
+                <span className="spend-tile-caption">Create</span>
+              </button>
             </div>
           </fieldset>
 
-          <div className="field">
+          {showCreateTile && (
+            <div className="subcard stack-tight" aria-label="Create custom spend icon and caption">
+              <div className="row">
+                <strong>Create Custom Spend Icon</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowCreateTile(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="field">
+                <span className="field-label">Pick an Icon</span>
+                <div className="icon-picker-grid" role="group" aria-label="Choose icon">
+                  {ICON_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      title={opt.label}
+                      aria-label={opt.label}
+                      aria-pressed={newTileIcon === opt.key}
+                      className={`icon-picker-btn ${newTileIcon === opt.key ? 'selected' : ''}`}
+                      onClick={() => setNewTileIcon(opt.key)}
+                    >
+                      {opt.render(18)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="custom-tile-caption" className="field-label">
+                    Caption (required)
+                  </label>
+                  <input
+                    id="custom-tile-caption"
+                    className="input"
+                    type="text"
+                    maxLength={24}
+                    placeholder="e.g. Metro, Gym, Milk"
+                    value={newTileCaption}
+                    onChange={(e) => {
+                      setNewTileCaption(e.target.value);
+                      if (newTileError) setNewTileError('');
+                    }}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="custom-tile-amount" className="field-label">
+                    Default Amount (optional)
+                  </label>
+                  <input
+                    id="custom-tile-amount"
+                    className="input tabular-nums"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    placeholder="e.g. 50"
+                    value={newTileAmountText}
+                    onChange={(e) => setNewTileAmountText(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <span className="field-label">Budget Bucket</span>
+                <div className="segmented" role="group" aria-label="Custom spend bucket">
+                  {(['Needs', 'Wants'] as const).map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      className={`segmented-btn ${newTileBucket === b ? 'active' : ''}`}
+                      aria-pressed={newTileBucket === b}
+                      onClick={() => setNewTileBucket(b)}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {newTileError && <div className="error-text">{newTileError}</div>}
+
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCreateCustomTile}
+                >
+                  Save Icon &amp; Caption
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="field spend-amount-hero">
             <label htmlFor="spend-amount" className="field-label">
               Amount (required)
             </label>
@@ -291,20 +710,20 @@ export function SpendLogScreen({
 
           <div className="field">
             <label htmlFor="spend-note" className="field-label">
-              Note (optional)
+              Extra Note (optional — caption is used automatically)
             </label>
             <input
               id="spend-note"
               className="input"
               type="text"
-              placeholder="e.g. Lunch with team"
+              placeholder="Optional note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
 
           <div className="field">
-            <span className="field-label">Date</span>
+            <span className="field-label">Log Date</span>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="segmented" role="group" aria-label="Spend log date">
                 <button
@@ -360,19 +779,19 @@ export function SpendLogScreen({
             </div>
           )}
 
-          <div className="btn-group">
-            <button type="submit" className="btn btn-primary btn-block-mobile">
-              Save {selectedCat.label} Spend
+          <div className="spend-form-actions">
+            <button type="submit" className="btn btn-primary btn-block-mobile" style={{ flex: 1 }}>
+              Save {selectedTile.label} Spend
             </button>
             <button
               type="button"
-              className="btn btn-block-mobile"
+              className="btn btn-ghost btn-block-mobile"
               onClick={() => {
                 setTplError('');
                 setShowTemplateForm((v) => !v);
               }}
             >
-              {showTemplateForm ? 'Cancel Template' : 'Save as 1-Tap Template'}
+              {showTemplateForm ? 'Cancel Template' : '+ Save as 1-Tap Template'}
             </button>
           </div>
 
@@ -380,13 +799,13 @@ export function SpendLogScreen({
             <div className="subcard stack-tight">
               <div className="field">
                 <label htmlFor="tpl-name" className="field-label">
-                  Template Name (uses current category &amp; amount)
+                  Template Name (uses current item &amp; amount)
                 </label>
                 <input
                   id="tpl-name"
                   className="input"
                   type="text"
-                  placeholder={`e.g. Morning ${selectedCat.label}`}
+                  placeholder={`e.g. Morning ${selectedTile.label}`}
                   value={tplName}
                   onChange={(e) => setTplName(e.target.value)}
                 />
@@ -399,38 +818,11 @@ export function SpendLogScreen({
               </div>
             </div>
           )}
-
-          {sortedTemplates.length > 0 && (
-            <div className="stack-tight" style={{ marginTop: '0.5rem' }}>
-              <div className="field-label">1-Tap Quick-Add Templates</div>
-              <div className="chip-grid">
-                {sortedTemplates.map((tpl) => (
-                  <div key={tpl.id} className="btn-group" style={{ gap: '0.25rem' }}>
-                    <button
-                      type="button"
-                      className="chip"
-                      onClick={() => onUseTemplate(tpl)}
-                    >
-                      + {tpl.name} · {formatMoney(tpl.amountMinor, settings.currencySymbol)}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost-danger"
-                      aria-label={`Delete ${tpl.name} template`}
-                      onClick={() => onDeleteTemplate(tpl.id)}
-                    >
-                      <CloseIcon width={12} height={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </form>
       )}
 
       <section className="card" aria-labelledby="recent-spends-heading">
-        <div className="row">
+        <div className="spend-history-header">
           <div>
             <h2 id="recent-spends-heading" className="h3">
               {datePreset === 'today'
@@ -441,50 +833,77 @@ export function SpendLogScreen({
             </h2>
             <div className="muted tabular-nums">
               {filteredSpends.length} {filteredSpends.length === 1 ? 'entry' : 'entries'} ·{' '}
-              {activeDateLabel} · {formatMoney(dayTotalMinor, settings.currencySymbol)} spent
+              {activeDateLabel}
             </div>
+          </div>
+          <div className="spend-total-pill">
+            <span className="spend-total-label">Total</span>
+            <span className="spend-total-value tabular-nums">
+              {formatMoney(dayTotalMinor, settings.currencySymbol)}
+            </span>
           </div>
         </div>
 
-        <div className="row" style={{ gap: 12 }}>
-          <div className="segmented" role="group" aria-label="Select spend log date">
-            <button
-              type="button"
-              className={`segmented-btn ${datePreset === 'today' ? 'active' : ''}`}
-              aria-pressed={datePreset === 'today'}
-              onClick={() => {
-                setDatePreset('today');
-                setVisibleCount(20);
-              }}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${datePreset === 'yesterday' ? 'active' : ''}`}
-              aria-pressed={datePreset === 'yesterday'}
-              onClick={() => {
-                setDatePreset('yesterday');
-                setVisibleCount(20);
-              }}
-            >
-              Yesterday
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${datePreset === 'custom' ? 'active' : ''}`}
-              aria-pressed={datePreset === 'custom'}
-              onClick={() => {
-                setDatePreset('custom');
-                setVisibleCount(20);
-              }}
-            >
-              Select date
-            </button>
+        <div className="spend-toolbar">
+          <div className="spend-toolbar-row">
+            <div className="segmented" role="group" aria-label="Select spend log date">
+              <button
+                type="button"
+                className={`segmented-btn ${datePreset === 'today' ? 'active' : ''}`}
+                aria-pressed={datePreset === 'today'}
+                onClick={() => {
+                  setDatePreset('today');
+                  setVisibleCount(20);
+                }}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${datePreset === 'yesterday' ? 'active' : ''}`}
+                aria-pressed={datePreset === 'yesterday'}
+                onClick={() => {
+                  setDatePreset('yesterday');
+                  setVisibleCount(20);
+                }}
+              >
+                Yesterday
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${datePreset === 'custom' ? 'active' : ''}`}
+                aria-pressed={datePreset === 'custom'}
+                onClick={() => {
+                  setDatePreset('custom');
+                  setVisibleCount(20);
+                }}
+              >
+                Select date
+              </button>
+            </div>
+
+            {dateSpends.length > 0 && (
+              <div className="segmented" role="group" aria-label="Filter by budget bucket">
+                {(['All', 'Needs', 'Wants'] as const).map((bucket) => (
+                  <button
+                    key={bucket}
+                    type="button"
+                    className={`segmented-btn ${bucketFilter === bucket ? 'active' : ''}`}
+                    aria-pressed={bucketFilter === bucket}
+                    onClick={() => {
+                      setBucketFilter(bucket);
+                      setVisibleCount(20);
+                    }}
+                  >
+                    {bucket}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {datePreset === 'custom' && (
-            <div className="field" style={{ flex: '0 1 190px' }}>
+            <div className="field" style={{ maxWidth: 220 }}>
               <label htmlFor="spend-date-filter" className="skip-link">
                 Select date
               </label>
@@ -503,19 +922,20 @@ export function SpendLogScreen({
               />
             </div>
           )}
-        </div>
 
-        {dateSpends.length > 0 && (
-          <div className="filter-bar">
-            <div className="field" style={{ flex: '1 1 220px' }}>
-              <label htmlFor="spend-search" className="field-label">
+          {dateSpends.length > 0 && (
+            <div className="spend-search-wrap">
+              <label htmlFor="spend-search" className="skip-link">
                 Search spends
               </label>
+              <span className="spend-search-icon" aria-hidden="true">
+                <SearchIcon size={16} />
+              </span>
               <input
                 id="spend-search"
-                className="input"
+                className="input spend-search-input"
                 type="search"
-                placeholder="Category, note, or YYYY-MM-DD"
+                placeholder="Search by category or note..."
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -523,25 +943,8 @@ export function SpendLogScreen({
                 }}
               />
             </div>
-
-            <div className="segmented" role="group" aria-label="Filter by budget bucket">
-              {(['All', 'Needs', 'Wants'] as const).map((bucket) => (
-                <button
-                  key={bucket}
-                  type="button"
-                  className={`segmented-btn ${bucketFilter === bucket ? 'active' : ''}`}
-                  aria-pressed={bucketFilter === bucket}
-                  onClick={() => {
-                    setBucketFilter(bucket);
-                    setVisibleCount(20);
-                  }}
-                >
-                  {bucket}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {hasActiveFilters && (
           <div className="filter-chips" aria-label="Active filters">
@@ -598,30 +1001,42 @@ export function SpendLogScreen({
         ) : (
           <div className="stack-tight">
             {recentSpends.map((s) => (
-              <div key={s.id} className="list-item list-item-row">
-                <div className="list-item-main">
-                  <div className="btn-group" style={{ gap: 8 }}>
-                    <strong>{s.isNoSpend ? 'No Spend Day' : s.category}</strong>
-                    {!s.isNoSpend && (
-                      <span className="badge">{s.bucket}</span>
+              <div key={s.id} className="spend-row">
+                <div className="spend-row-left">
+                  <span className="spend-row-icon" aria-hidden="true">
+                    {s.isNoSpend ? (
+                      <TagIcon size={18} />
+                    ) : (
+                      renderSpendIcon(resolveCategoryIconKey(s.category, customTiles), 18)
                     )}
-                  </div>
-                  <div className="muted tabular-nums">
-                    {formatDate(s.spendDate, settings.dateFormat)}
-                    {s.note ? ` · ${s.note}` : ''}
+                  </span>
+                  <div className="spend-row-body">
+                    <div className="spend-row-title-line">
+                      <span className="spend-row-title">
+                        {s.isNoSpend ? 'No Spend Day' : s.category}
+                      </span>
+                      {!s.isNoSpend && <span className="badge">{s.bucket}</span>}
+                    </div>
+                    <div className="spend-row-meta tabular-nums">
+                      {formatDate(s.spendDate, settings.dateFormat)}
+                      {s.note ? ` · ${s.note}` : ''}
+                    </div>
                   </div>
                 </div>
-                <div className="list-item-actions">
-                  <strong className="tabular-nums">
-                    {s.isNoSpend ? '₹0' : formatMoney(s.amountMinor, settings.currencySymbol)}
-                  </strong>
+                <div className="spend-row-right">
+                  <span className="spend-row-amount tabular-nums">
+                    {s.isNoSpend
+                      ? formatMoney(0, settings.currencySymbol)
+                      : formatMoney(s.amountMinor, settings.currencySymbol)}
+                  </span>
                   <button
                     type="button"
-                    className="btn btn-danger-outline"
+                    className="btn-icon-danger"
+                    title={`Delete ${s.isNoSpend ? 'No Spend Day' : s.category}`}
                     aria-label={`Delete ${s.isNoSpend ? 'No Spend Day' : s.category}`}
                     onClick={() => onDeleteSpend(s.id)}
                   >
-                    Delete
+                    <TrashIcon size={16} />
                   </button>
                 </div>
               </div>

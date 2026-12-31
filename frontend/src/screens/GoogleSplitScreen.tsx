@@ -474,6 +474,19 @@ export function GoogleSplitScreen({
                 Pre-filled from {prefill.sourceType === 'FoodBill' ? 'Food Bill' : prefill.sourceType}:{' '}
                 <strong>{prefill.title}</strong>
               </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-nowrap"
+                onClick={() => {
+                  onClearPrefill();
+                  setTitle('');
+                  setAmountText('');
+                  setSourceType('Manual');
+                  setSourceId(null);
+                }}
+              >
+                Clear
+              </button>
             </div>
           )}
 
@@ -598,13 +611,16 @@ export function GoogleSplitScreen({
             </div>
 
             <div className="row">
-              <span>You (Paid)</span>
+              <label htmlFor="split-your-custom" className="field-label">
+                You (Paid)
+              </label>
               {splitMode === 'Equal' ? (
                 <strong className="tabular-nums">
                   {formatMoney(equalShares[0] ?? 0, settings.currencySymbol)}
                 </strong>
               ) : (
                 <input
+                  id="split-your-custom"
                   className="input tabular-nums"
                   style={{ maxWidth: 150 }}
                   type="number"
@@ -811,10 +827,10 @@ export function GoogleSplitScreen({
                                 {formatMoney(p.shareMinor, settings.currencySymbol)}
                               </strong>
                               {!p.isSelf && remainingMinor > 0 && (
-                                <>
+                                <div className="split-settle-bar">
                                   {receiverUpi && (
                                     <a
-                                      className="btn btn-nowrap"
+                                      className="btn btn-sm btn-nowrap"
                                       href={buildUpiPaymentUrl({
                                         upiId: receiverUpi,
                                         name: p.name,
@@ -826,42 +842,44 @@ export function GoogleSplitScreen({
                                       GPay / UPI
                                     </a>
                                   )}
-                                  <input
-                                    className="input tabular-nums"
-                                    style={{ maxWidth: 100 }}
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.01"
-                                    min="0.01"
-                                    placeholder="Part"
-                                    aria-label={`Partial payment for ${p.name}`}
-                                    value={partialText}
-                                    onChange={(e) =>
-                                      setPartialInputs((prev) => ({
-                                        ...prev,
-                                        [key]: e.target.value,
-                                      }))
-                                    }
-                                  />
-                                  <button
-                                    type="button"
-                                    className="btn btn-nowrap"
-                                    onClick={() =>
-                                      handleSettle(split, p.id, partialMinor, remainingMinor)
-                                    }
-                                  >
-                                    Pay Part
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-primary btn-nowrap"
-                                    onClick={() =>
-                                      handleSettle(split, p.id, remainingMinor, remainingMinor)
-                                    }
-                                  >
-                                    Pay Full
-                                  </button>
-                                </>
+                                  <div className="btn-group" style={{ gap: 6 }}>
+                                    <input
+                                      className="input tabular-nums"
+                                      style={{ maxWidth: 96, minHeight: 38 }}
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="0.01"
+                                      min="0.01"
+                                      placeholder="Part"
+                                      aria-label={`Partial payment for ${p.name}`}
+                                      value={partialText}
+                                      onChange={(e) =>
+                                        setPartialInputs((prev) => ({
+                                          ...prev,
+                                          [key]: e.target.value,
+                                        }))
+                                      }
+                                    />
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-nowrap"
+                                      onClick={() =>
+                                        handleSettle(split, p.id, partialMinor, remainingMinor)
+                                      }
+                                    >
+                                      Pay Part
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-primary btn-nowrap"
+                                      onClick={() =>
+                                        handleSettle(split, p.id, remainingMinor, remainingMinor)
+                                      }
+                                    >
+                                      Pay Full
+                                    </button>
+                                  </div>
+                                </div>
                               )}
                               {!p.isSelf && remainingMinor === 0 && (
                                 <span className="badge badge-good">Settled</span>

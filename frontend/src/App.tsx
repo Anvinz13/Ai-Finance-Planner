@@ -4,6 +4,7 @@ import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import {
   BillsIcon,
+  ChartIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -17,6 +18,7 @@ import {
   MoonIcon,
   NeedsIcon,
   PetrolIcon,
+  PlusIcon,
   ReportIcon,
   SearchIcon,
   SettingsIcon,
@@ -70,6 +72,9 @@ const GoogleSplitScreen = lazy(() =>
 const MonthlyReportScreen = lazy(() =>
   import('./screens/MonthlyReportScreen').then((m) => ({ default: m.MonthlyReportScreen })),
 );
+const ChartsScreen = lazy(() =>
+  import('./screens/ChartsScreen').then((m) => ({ default: m.ChartsScreen })),
+);
 const PetrolScreen = lazy(() =>
   import('./screens/PetrolScreen').then((m) => ({ default: m.PetrolScreen })),
 );
@@ -110,6 +115,7 @@ type Screen =
   | 'goals'
   | 'coach'
   | 'daily'
+  | 'charts'
   | 'report'
   | 'settings'
   | 'payday';
@@ -125,6 +131,7 @@ const VALID_SCREENS = new Set<Screen>([
   'goals',
   'coach',
   'daily',
+  'charts',
   'report',
   'settings',
   'payday',
@@ -174,17 +181,11 @@ const SCREEN_ICONS: Record<Screen, ReactNode> = {
   petrol: <PetrolIcon size={18} />,
   split: <SplitIcon size={18} />,
   daily: <DailySpendIcon size={18} />,
+  charts: <ChartIcon size={18} />,
   report: <ReportIcon size={18} />,
   settings: <SettingsIcon size={18} />,
   payday: <GoalsIcon size={18} />,
 };
-
-const PRIMARY_NAV: { id: Screen; label: string; short: string }[] = [
-  { id: 'home', label: 'Home', short: 'Home' },
-  { id: 'spend', label: 'Log Spend', short: 'Spend' },
-  { id: 'bills', label: 'Bills', short: 'Bills' },
-  { id: 'goals', label: 'Goals', short: 'Goals' },
-];
 
 const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = [
   {
@@ -202,6 +203,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     items: [
       { id: 'food', label: 'Food Budget' },
       { id: 'petrol', label: 'Petrol Expense' },
+      { id: 'split', label: 'Google Split' },
       { id: 'coach', label: 'Money Coach' },
     ],
   },
@@ -209,6 +211,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     label: 'Insights & App',
     items: [
       { id: 'daily', label: 'Daily Spend' },
+      { id: 'charts', label: 'Charts' },
       { id: 'report', label: 'Monthly Report' },
       { id: 'settings', label: 'Settings' },
     ],
@@ -219,8 +222,10 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'needs', label: 'Needs' },
   { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
+  { id: 'split', label: 'Google Split' },
   { id: 'coach', label: 'Money Coach' },
   { id: 'daily', label: 'Daily Spend' },
+  { id: 'charts', label: 'Charts' },
   { id: 'report', label: 'Monthly Report' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -236,6 +241,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   goals: 'Saving Goals',
   coach: 'Money Coach',
   daily: 'Daily Spend',
+  charts: 'Income & Expense Charts',
   report: 'Monthly Report',
   settings: 'Settings',
   payday: '5-Minute Payday Plan',
@@ -268,6 +274,7 @@ export function App() {
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -328,7 +335,7 @@ export function App() {
       document.documentElement.setAttribute('data-theme', next);
       document.documentElement.setAttribute('data-theme-mode', themeMode);
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', next === 'dark' ? '#0F1522' : '#1F4FBF');
+      if (meta) meta.setAttribute('content', next === 'dark' ? '#0D1917' : '#0B6B5A');
     };
     apply();
     try {
@@ -647,6 +654,33 @@ export function App() {
     setBills((prev) => [...prev, bill]);
     await saveLocalRecord('bills', bill);
     showToast(`${kind === 'Need' ? 'Need' : 'Bill'} "${input.name}" added`);
+    void runSync();
+  };
+
+  const handleUpdateBill = async (
+    id: string,
+    updates: {
+      name: string;
+      category: BillCategory;
+      amountMinor: number;
+      dueDate: string;
+      repeat: BillRepeat;
+    },
+  ) => {
+    const existing = bills.find((b) => b.id === id);
+    if (!existing) return;
+    const updated: Bill = {
+      ...existing,
+      name: updates.name,
+      category: updates.category,
+      amountMinor: updates.amountMinor,
+      dueDate: updates.dueDate,
+      repeat: updates.repeat,
+      updatedAtUtc: new Date().toISOString(),
+    };
+    setBills((prev) => prev.map((b) => (b.id === id ? updated : b)));
+    await saveLocalRecord('bills', updated);
+    showToast(`${existing.kind === 'Need' ? 'Need' : 'Bill'} "${updates.name}" updated`);
     void runSync();
   };
 
@@ -1195,14 +1229,16 @@ export function App() {
     const screenItems: CommandItem[] = (
       [
         ['home', 'Home — Today’s Overview', 'dashboard daily budget'],
-        ['spend', 'Log Spend', 'expense add transaction'],
+        ['spend', 'Log Spend & Spend History', 'expense add transaction history'],
         ['bills', 'Bills & Due Dates', 'rent emi recharge'],
         ['needs', 'Needs', 'groceries essentials household health'],
         ['goals', 'Saving Goals', 'target savings'],
         ['food', 'Food Budget & Bills', 'meals restaurant menu'],
         ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
+        ['split', 'Google Split', 'split friends shared expense settle'],
         ['coach', 'Money Coach', 'advice afford offline'],
         ['daily', 'Daily Spend', 'per day chart pie table breakdown'],
+        ['charts', 'Charts', 'income expense donut bar breakdown'],
         ['report', 'Monthly Report', 'chart 6 months income'],
         ['settings', 'Settings', 'currency date theme sync'],
         ['payday', '5-Minute Payday Plan', 'salary wizard split'],
@@ -1327,7 +1363,7 @@ export function App() {
           <div className="sidebar-brand-row">
             <div className="brand-lockup">
               <AppLogo size={30} className="app-logo" />
-              <span className="top-bar-title">AI Finance Planner</span>
+              <span className="top-bar-title">Finance Planner V2</span>
             </div>
             <button
               type="button"
@@ -1383,17 +1419,6 @@ export function App() {
       <div className="workspace-area">
         <header className="top-bar">
           <div className="top-bar-left">
-            <button
-              ref={menuBtnRef}
-              type="button"
-              className="btn btn-icon"
-              aria-expanded={drawerOpen}
-              aria-controls="mobile-nav-drawer"
-              aria-label="Open navigation menu"
-              onClick={() => setDrawerOpen(true)}
-            >
-              <MenuIcon size={20} />
-            </button>
             <div className="brand-lockup">
               <AppLogo size={26} className="app-logo" />
               <span className="top-bar-title">{SCREEN_TITLES[screen]}</span>
@@ -1463,7 +1488,7 @@ export function App() {
               <kbd className="kbd-chip">Ctrl+K</kbd>
             </button>
 
-            {screen !== 'spend' && screen !== 'payday' && (
+            {screen !== 'home' && screen !== 'spend' && screen !== 'payday' && (
               <button
                 type="button"
                 className="btn btn-primary btn-nowrap"
@@ -1512,19 +1537,12 @@ export function App() {
             cycles={cycles}
             spends={spends}
             bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
-            overrides={overrides}
+            goals={goals}
             petrolExpenses={petrolExpenses}
             expenseSplits={expenseSplits}
-            spendTemplates={spendTemplates}
             paydayDraftStep={paydayDraft?.step ?? null}
-            onGoSpend={() => setScreen('spend')}
-            onGoFood={() => setScreen('food')}
-            onGoPetrol={() => setScreen('petrol')}
-            onUseTemplate={(tpl) => void handleUseSpendTemplate(tpl)}
-            onLogNoSpend={() => void handleLogNoSpend()}
             onStartPaydayWizard={openPaydayWizard}
-            onDiscardPaydayDraft={handleDiscardPaydayDraft}
-            onGoBills={() => setScreen('bills')}
+            onNavigate={(target) => setScreen(target)}
           />
         )}
 
@@ -1582,6 +1600,7 @@ export function App() {
             paydayDraftStep={paydayDraft?.step ?? null}
             onResumePayday={openPaydayWizard}
             onAddBill={(b) => void handleAddBill(b)}
+            onUpdateBill={(id, u) => void handleUpdateBill(id, u)}
             onMarkPaid={(b) => void handleMarkBillPaid(b)}
             onDeleteBill={(id) => void handleDeleteBill(id)}
             onGoSplit={() => setScreen('split')}
@@ -1599,6 +1618,7 @@ export function App() {
             paydayDraftStep={paydayDraft?.step ?? null}
             onResumePayday={openPaydayWizard}
             onAddBill={(b) => void handleAddBill(b)}
+            onUpdateBill={(id, u) => void handleUpdateBill(id, u)}
             onMarkPaid={(b) => void handleMarkBillPaid(b)}
             onDeleteBill={(id) => void handleDeleteBill(id)}
             onGoSplit={() => setScreen('split')}
@@ -1651,6 +1671,10 @@ export function App() {
           />
         )}
 
+        {screen === 'charts' && (
+          <ChartsScreen settings={settings} cycles={cycles} spends={spends} />
+        )}
+
         {screen === 'report' && (
           <MonthlyReportScreen settings={settings} cycles={cycles} spends={spends} />
         )}
@@ -1685,19 +1709,46 @@ export function App() {
       </div>
 
       <nav className="bottom-nav" aria-label="Quick navigation">
-        {PRIMARY_NAV.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`nav-item ${screen === item.id ? 'active' : ''}`}
-            aria-current={screen === item.id ? 'page' : undefined}
-            onClick={() => setScreen(item.id)}
-          >
-            {SCREEN_ICONS[item.id]}
-            <span>{item.short}</span>
-          </button>
-        ))}
         <button
+          type="button"
+          className={`nav-item ${screen === 'home' ? 'active' : ''}`}
+          aria-current={screen === 'home' ? 'page' : undefined}
+          onClick={() => setScreen('home')}
+        >
+          {SCREEN_ICONS.home}
+          <span>Home</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${screen === 'bills' ? 'active' : ''}`}
+          aria-current={screen === 'bills' ? 'page' : undefined}
+          onClick={() => setScreen('bills')}
+        >
+          {SCREEN_ICONS.bills}
+          <span>Bills</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item nav-item-add ${screen === 'spend' ? 'active' : ''}`}
+          aria-label="Create spend log"
+          aria-current={screen === 'spend' ? 'page' : undefined}
+          onClick={() => setScreen('spend')}
+        >
+          <span className="nav-item-add-btn" aria-hidden="true">
+            <PlusIcon size={22} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${screen === 'goals' ? 'active' : ''}`}
+          aria-current={screen === 'goals' ? 'page' : undefined}
+          onClick={() => setScreen('goals')}
+        >
+          {SCREEN_ICONS.goals}
+          <span>Goals</span>
+        </button>
+        <button
+          ref={menuBtnRef}
           type="button"
           className={`nav-item ${drawerOpen || isMoreActive ? 'active' : ''}`}
           aria-expanded={drawerOpen}
@@ -1730,7 +1781,7 @@ export function App() {
             <div className="row-nowrap">
               <div className="brand-lockup">
                 <AppLogo size={26} className="app-logo" />
-                <h2 className="h3">AI Finance Planner</h2>
+                <h2 className="h3">Finance Planner V2</h2>
               </div>
               <button
                 ref={drawerCloseRef}

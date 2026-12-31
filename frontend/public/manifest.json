@@ -1,10 +1,11 @@
 {
-  "name": "AI Finance Planner",
-  "short_name": "FinancePlan",
+  "name": "Finance Planner V2",
+  "short_name": "Finance V2",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#F8FAFC",
+  "theme_color": "#2563EB",
   "icons": [
     {
       "src": "/favicon.svg",

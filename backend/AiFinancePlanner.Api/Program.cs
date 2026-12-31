@@ -1,5 +1,6 @@
 using AiFinancePlanner.Api.Data;
 using AiFinancePlanner.Api.Endpoints;
+using AiFinancePlanner.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +9,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")
         ?? "Data Source=finance_planner.db"));
+builder.Services.AddSingleton<WebPushService>();
+builder.Services.AddHostedService<DueBillNotificationWorker>();
 
 builder.Services.AddCors(options =>
 {
@@ -32,6 +35,7 @@ if (app.Environment.IsDevelopment())
 app.UseCors();
 app.MapSyncEndpoints();
 app.MapSplitEndpoints();
+app.MapPushEndpoints();
 
 app.Run();
 
@@ -164,6 +168,29 @@ static void EnsureSchemaUpToDate(AppDbContext db)
                 IsDeleted INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_SpendTemplates_UpdatedAtUtc ON SpendTemplates (UpdatedAtUtc);
+
+            CREATE TABLE IF NOT EXISTS PushSubscriptions (
+                Id TEXT NOT NULL CONSTRAINT PK_PushSubscriptions PRIMARY KEY,
+                Endpoint TEXT NOT NULL,
+                P256dh TEXT NOT NULL,
+                Auth TEXT NOT NULL,
+                DeviceLabel TEXT NOT NULL DEFAULT 'Phone',
+                IsMobile INTEGER NOT NULL DEFAULT 1,
+                DaysBeforeDue INTEGER NOT NULL DEFAULT 1,
+                LastNotifiedDate TEXT NULL,
+                IsActive INTEGER NOT NULL DEFAULT 1,
+                CreatedAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_PushSubscriptions_Endpoint ON PushSubscriptions (Endpoint);
+
+            CREATE TABLE IF NOT EXISTS PushVapidConfigs (
+                Id TEXT NOT NULL CONSTRAINT PK_PushVapidConfigs PRIMARY KEY,
+                Subject TEXT NOT NULL,
+                PublicKey TEXT NOT NULL,
+                PrivateKey TEXT NOT NULL,
+                CreatedAtUtc TEXT NOT NULL
+            );
             """;
 
         using var createCmd = conn.CreateCommand();

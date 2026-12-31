@@ -255,65 +255,73 @@ export function PetrolScreen({
             </div>
           </div>
 
-          <div className="form-row-2">
-            <div className="field">
-              <label htmlFor="petrol-odo" className="field-label">
-                Odometer km (optional)
-              </label>
-              <input
-                id="petrol-odo"
-                className="input tabular-nums"
-                type="number"
-                inputMode="decimal"
-                step="0.1"
-                min="0"
-                placeholder="e.g. 24510"
-                value={odometerText}
-                onChange={(e) => setOdometerText(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="petrol-vehicle" className="field-label">
-                Vehicle (optional)
-              </label>
-              <input
-                id="petrol-vehicle"
-                className="input"
-                type="text"
-                placeholder="e.g. Bike / Car"
-                value={vehicleName}
-                onChange={(e) => setVehicleName(e.target.value)}
-              />
-            </div>
-          </div>
+          <details className="details-box">
+            <summary>
+              <span>More details (optional)</span>
+              <span className="caption">Odometer, vehicle, station, note</span>
+            </summary>
+            <div className="stack-tight">
+              <div className="form-row-2">
+                <div className="field">
+                  <label htmlFor="petrol-odo" className="field-label">
+                    Odometer km
+                  </label>
+                  <input
+                    id="petrol-odo"
+                    className="input tabular-nums"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.1"
+                    min="0"
+                    placeholder="e.g. 24510"
+                    value={odometerText}
+                    onChange={(e) => setOdometerText(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="petrol-vehicle" className="field-label">
+                    Vehicle
+                  </label>
+                  <input
+                    id="petrol-vehicle"
+                    className="input"
+                    type="text"
+                    placeholder="e.g. Bike / Car"
+                    value={vehicleName}
+                    onChange={(e) => setVehicleName(e.target.value)}
+                  />
+                </div>
+              </div>
 
-          <div className="field">
-            <label htmlFor="petrol-station" className="field-label">
-              Fuel Station (optional)
-            </label>
-            <input
-              id="petrol-station"
-              className="input"
-              type="text"
-              placeholder="e.g. IndianOil Highway Pump"
-              value={stationName}
-              onChange={(e) => setStationName(e.target.value)}
-            />
-          </div>
+              <div className="field">
+                <label htmlFor="petrol-station" className="field-label">
+                  Fuel Station
+                </label>
+                <input
+                  id="petrol-station"
+                  className="input"
+                  type="text"
+                  placeholder="e.g. IndianOil Highway Pump"
+                  value={stationName}
+                  onChange={(e) => setStationName(e.target.value)}
+                />
+              </div>
 
-          <div className="field">
-            <label htmlFor="petrol-note" className="field-label">
-              Trip / Additional Note (optional)
-            </label>
-            <input
-              id="petrol-note"
-              className="input"
-              type="text"
-              placeholder="e.g. Full tank before weekend trip"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
+              <div className="field">
+                <label htmlFor="petrol-note" className="field-label">
+                  Trip / Additional Note
+                </label>
+                <input
+                  id="petrol-note"
+                  className="input"
+                  type="text"
+                  placeholder="e.g. Full tank before weekend trip"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </div>
+            </div>
+          </details>
 
           {error && (
             <div id="petrol-form-error" className="banner banner-bad" role="alert">
