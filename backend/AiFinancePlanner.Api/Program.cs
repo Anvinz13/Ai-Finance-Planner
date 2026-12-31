@@ -191,6 +191,42 @@ static void EnsureSchemaUpToDate(AppDbContext db)
                 PrivateKey TEXT NOT NULL,
                 CreatedAtUtc TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS WishlistItems (
+                Id TEXT NOT NULL CONSTRAINT PK_WishlistItems PRIMARY KEY,
+                Name TEXT NOT NULL,
+                Category TEXT NOT NULL,
+                EstimatedPriceMinor INTEGER NOT NULL,
+                Bucket TEXT NOT NULL,
+                Priority TEXT NOT NULL,
+                StoreOrLink TEXT NULL,
+                Note TEXT NULL,
+                IsPurchased INTEGER NOT NULL,
+                PurchasedDate TEXT NULL,
+                SpendEntryId TEXT NULL,
+                CreatedAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL,
+                IsDeleted INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_WishlistItems_UpdatedAtUtc ON WishlistItems (UpdatedAtUtc);
+
+            CREATE TABLE IF NOT EXISTS VehicleCareRecords (
+                Id TEXT NOT NULL CONSTRAINT PK_VehicleCareRecords PRIMARY KEY,
+                SpendEntryId TEXT NULL,
+                VehicleName TEXT NOT NULL,
+                ServiceType TEXT NOT NULL,
+                AmountMinor INTEGER NOT NULL,
+                OdometerKm REAL NULL,
+                ServiceDate TEXT NOT NULL,
+                NextDueDate TEXT NULL,
+                NextDueOdometerKm REAL NULL,
+                Note TEXT NULL,
+                PaydayCycleId TEXT NULL,
+                CreatedAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL,
+                IsDeleted INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_VehicleCareRecords_ServiceDate_UpdatedAtUtc ON VehicleCareRecords (ServiceDate, UpdatedAtUtc);
             """;
 
         using var createCmd = conn.CreateCommand();

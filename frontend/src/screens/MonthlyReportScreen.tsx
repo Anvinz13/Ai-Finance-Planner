@@ -13,8 +13,18 @@ interface Props {
   spends: SpendEntry[];
 }
 
-type ReportRange = 6 | 12 | 'all';
+type ReportRange = 1 | 3 | 6 | 12 | 'all';
 type ExportScope = 'range' | 'selectedMonth';
+
+const CATEGORY_COLORS = [
+  'var(--primary)',
+  'var(--accent)',
+  'var(--secondary)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
+  'var(--chart-7)',
+];
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const str = String(value ?? '');
@@ -86,6 +96,35 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
   const totalEntries = months.reduce((sum, m) => sum + m.entryCount, 0);
   const balanceRatePct =
     totalIncomeMinor > 0 ? Math.round((totalBalanceMinor / totalIncomeMinor) * 100) : 0;
+
+  const donutSize = 176;
+  const donutCenter = donutSize / 2;
+  const donutRadius = 62;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+
+  const selectedMonthExpenseTotal = selected?.expenseMinor ?? 0;
+  const selectedNeedsPct =
+    selectedMonthExpenseTotal > 0 && selected
+      ? Math.round((selected.needsMinor / selectedMonthExpenseTotal) * 100)
+      : 0;
+  const selectedWantsPct = selectedMonthExpenseTotal > 0 ? 100 - selectedNeedsPct : 0;
+
+  const donutSegments = useMemo(() => {
+    if (selectedMonthExpenseTotal <= 0) return [];
+    let accumulatedPct = 0;
+    return selectedMonthCategories.slice(0, 7).map((cat, idx) => {
+      const fraction = cat.amountMinor / selectedMonthExpenseTotal;
+      const dashLength = fraction * donutCircumference;
+      const dashOffset = -accumulatedPct * donutCircumference;
+      accumulatedPct += fraction;
+      return {
+        ...cat,
+        color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+        dashLength,
+        dashOffset,
+      };
+    });
+  }, [selectedMonthCategories, selectedMonthExpenseTotal, donutCircumference]);
 
   const maxVal = Math.max(
     1,
@@ -280,6 +319,22 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
 
           <div className="btn-group" style={{ flexWrap: 'wrap' }}>
             <div className="segmented" role="group" aria-label="Select number of months">
+              <button
+                type="button"
+                className={`segmented-btn ${range === 1 ? 'active' : ''}`}
+                aria-pressed={range === 1}
+                onClick={() => setRange(1)}
+              >
+                This month
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${range === 3 ? 'active' : ''}`}
+                aria-pressed={range === 3}
+                onClick={() => setRange(3)}
+              >
+                3 months
+              </button>
               <button
                 type="button"
                 className={`segmented-btn ${range === 6 ? 'active' : ''}`}
@@ -562,19 +617,127 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
               No expense entries logged in {selected.label}.
             </p>
           ) : (
-            <div className="stack-tight">
-              {selectedMonthCategories.map((cat) => (
-                <div key={cat.category} className="list-item list-item-row">
-                  <div className="btn-group" style={{ gap: 8 }}>
-                    <strong>{cat.category}</strong>
-                    <span className="badge">{cat.bucket}</span>
-                  </div>
-                  <div className="tabular-nums">
-                    <strong>{formatMoney(cat.amountMinor, settings.currencySymbol)}</strong>{' '}
-                    <span className="muted">({cat.percentage}%)</span>
-                  </div>
+            <div className="stack">
+              <div className="stack-tight">
+                <div className="row" style={{ fontSize: 14 }}>
+                  <span>
+                    Needs: <strong className="tabular-nums">{selectedNeedsPct}%</strong> (
+                    {formatMoney(selected.needsMinor, settings.currencySymbol)})
+                  </span>
+                  <span>
+                    Wants: <strong className="tabular-nums">{selectedWantsPct}%</strong> (
+                    {formatMoney(selected.wantsMinor, settings.currencySymbol)})
+                  </span>
                 </div>
-              ))}
+                <div
+                  style={{
+                    height: 10,
+                    borderRadius: 9999,
+                    background: 'var(--surface-muted)',
+                    overflow: 'hidden',
+                    display: 'flex',
+                  }}
+                  role="img"
+                  aria-label={`Needs ${selectedNeedsPct}% vs Wants ${selectedWantsPct}%`}
+                >
+                  <div
+                    style={{
+                      width: `${selectedNeedsPct}%`,
+                      background: 'var(--primary)',
+                      height: '100%',
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${selectedWantsPct}%`,
+                      background: 'var(--accent)',
+                      height: '100%',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 24,
+                }}
+              >
+                <svg
+                  width={donutSize}
+                  height={donutSize}
+                  viewBox={`0 0 ${donutSize} ${donutSize}`}
+                  role="img"
+                  aria-label={`Donut chart of expenses by category for ${selected.label}`}
+                  style={{ flexShrink: 0 }}
+                >
+                  <circle
+                    cx={donutCenter}
+                    cy={donutCenter}
+                    r={donutRadius}
+                    fill="none"
+                    stroke="var(--surface-muted)"
+                    strokeWidth="22"
+                  />
+                  {donutSegments.map((seg) => (
+                    <circle
+                      key={seg.category}
+                      cx={donutCenter}
+                      cy={donutCenter}
+                      r={donutRadius}
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth="22"
+                      strokeDasharray={`${seg.dashLength} ${donutCircumference}`}
+                      strokeDashoffset={seg.dashOffset}
+                      transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
+                    />
+                  ))}
+                  <text
+                    x={donutCenter}
+                    y={donutCenter - 4}
+                    textAnchor="middle"
+                    fontSize="11"
+                    fill="var(--text-muted)"
+                  >
+                    Total Expense
+                  </text>
+                  <text
+                    x={donutCenter}
+                    y={donutCenter + 16}
+                    textAnchor="middle"
+                    fontSize="14"
+                    fontWeight="700"
+                    fill="var(--text)"
+                  >
+                    {formatMoney(selectedMonthExpenseTotal, settings.currencySymbol)}
+                  </text>
+                </svg>
+
+                <div className="stack-tight" style={{ flex: '1 1 220px' }}>
+                  {selectedMonthCategories.map((cat, idx) => {
+                    const color = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
+                    return (
+                      <div key={cat.category} className="list-item list-item-row">
+                        <div className="btn-group" style={{ gap: 8 }}>
+                          <span
+                            className="legend-swatch"
+                            style={{ background: color, flexShrink: 0 }}
+                          />
+                          <strong>{cat.category}</strong>
+                          <span className="badge">{cat.bucket}</span>
+                        </div>
+                        <div className="tabular-nums">
+                          <strong>{formatMoney(cat.amountMinor, settings.currencySymbol)}</strong>{' '}
+                          <span className="muted">({cat.percentage}%)</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </section>

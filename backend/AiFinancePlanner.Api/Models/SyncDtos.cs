@@ -14,4 +14,6 @@ public sealed record SyncPayload(
     List<FoodBill>? FoodBills = null,
     List<PetrolExpense>? PetrolExpenses = null,
     List<ExpenseSplit>? ExpenseSplits = null,
-    List<SpendTemplate>? SpendTemplates = null);
+    List<SpendTemplate>? SpendTemplates = null,
+    List<WishlistItem>? WishlistItems = null,
+    List<VehicleCareRecord>? VehicleCareRecords = null);

@@ -26,7 +26,7 @@ type DashboardNavTarget =
   | 'spend'
   | 'bills'
   | 'split'
-  | 'charts';
+  | 'report';
 
 interface Props {
   settings: UserSettings;
@@ -212,13 +212,6 @@ export function DashboardScreen({
           </div>
 
           <div className="btn-group">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onNavigate('spend')}
-            >
-              + Log Spend
-            </button>
             <button
               type="button"
               className="btn"
@@ -485,9 +478,9 @@ export function DashboardScreen({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => onNavigate('charts')}
+                onClick={() => onNavigate('report')}
               >
-                Full charts
+                Full reports
               </button>
             </div>
 

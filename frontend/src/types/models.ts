@@ -188,6 +188,50 @@ export interface SpendTemplate {
   isDeleted: boolean;
 }
 
+export type WishlistPriority = 'High' | 'Medium' | 'Low';
+
+export interface WishlistItem {
+  id: string;
+  name: string;
+  category: string;
+  estimatedPriceMinor: number;
+  bucket: SpendBucket;
+  priority: WishlistPriority;
+  storeOrLink: string | null;
+  note: string | null;
+  isPurchased: boolean;
+  purchasedDate: string | null;
+  spendEntryId: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
+export type VehicleServiceType =
+  | 'Service / Oil Change'
+  | 'Insurance'
+  | 'PUC / Fitness'
+  | 'Tyres / Battery'
+  | 'Repair'
+  | 'Other';
+
+export interface VehicleCareRecord {
+  id: string;
+  spendEntryId: string | null;
+  vehicleName: string;
+  serviceType: VehicleServiceType;
+  amountMinor: number;
+  odometerKm: number | null;
+  serviceDate: string; // YYYY-MM-DD
+  nextDueDate: string | null; // YYYY-MM-DD
+  nextDueOdometerKm: number | null;
+  note: string | null;
+  paydayCycleId: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
 export type SyncEntityType =
   | 'settings'
   | 'paydayCycles'
@@ -199,7 +243,9 @@ export type SyncEntityType =
   | 'foodBills'
   | 'petrolExpenses'
   | 'expenseSplits'
-  | 'spendTemplates';
+  | 'spendTemplates'
+  | 'wishlistItems'
+  | 'vehicleCareRecords';
 
 export interface SyncOutboxItem {
   id: string;

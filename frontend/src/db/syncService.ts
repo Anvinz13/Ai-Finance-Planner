@@ -18,6 +18,8 @@ import type {
   SpendEntry,
   SpendTemplate,
   UserSettings,
+  VehicleCareRecord,
+  WishlistItem,
 } from '../types/models';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5288';
@@ -34,6 +36,8 @@ interface SyncServerResponse {
   petrolExpenses?: PetrolExpense[];
   expenseSplits?: ExpenseSplit[];
   spendTemplates?: SpendTemplate[];
+  wishlistItems?: WishlistItem[];
+  vehicleCareRecords?: VehicleCareRecord[];
   serverTimestampUtc: string;
 }
 
@@ -91,6 +95,12 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
           spendTemplates: outbox
             .filter((i) => i.entityType === 'spendTemplates')
             .map((i) => i.payload),
+          wishlistItems: outbox
+            .filter((i) => i.entityType === 'wishlistItems')
+            .map((i) => i.payload),
+          vehicleCareRecords: outbox
+            .filter((i) => i.entityType === 'vehicleCareRecords')
+            .map((i) => i.payload),
           serverTimestampUtc: new Date().toISOString(),
         }),
       });
@@ -134,6 +144,8 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
     for (const p of data.petrolExpenses ?? []) await saveLocalRecord('petrolExpenses', p, false);
     for (const sp of data.expenseSplits ?? []) await saveLocalRecord('expenseSplits', sp, false);
     for (const st of data.spendTemplates ?? []) await saveLocalRecord('spendTemplates', st, false);
+    for (const wi of data.wishlistItems ?? []) await saveLocalRecord('wishlistItems', wi, false);
+    for (const vc of data.vehicleCareRecords ?? []) await saveLocalRecord('vehicleCareRecords', vc, false);
 
     await setLastSyncTime(data.serverTimestampUtc);
     return { ok: true, message: 'Synced' };

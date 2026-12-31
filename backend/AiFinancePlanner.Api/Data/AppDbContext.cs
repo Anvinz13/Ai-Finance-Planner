@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PetrolExpense> PetrolExpenses => Set<PetrolExpense>();
     public DbSet<ExpenseSplit> ExpenseSplits => Set<ExpenseSplit>();
     public DbSet<SpendTemplate> SpendTemplates => Set<SpendTemplate>();
+    public DbSet<WishlistItem> WishlistItems => Set<WishlistItem>();
+    public DbSet<VehicleCareRecord> VehicleCareRecords => Set<VehicleCareRecord>();
     public DbSet<PushSubscriptionRecord> PushSubscriptions => Set<PushSubscriptionRecord>();
     public DbSet<PushVapidConfig> PushVapidConfigs => Set<PushVapidConfig>();
 
@@ -49,6 +51,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<SpendTemplate>()
             .HasIndex(t => t.UpdatedAtUtc);
+
+        modelBuilder.Entity<WishlistItem>()
+            .HasIndex(w => w.UpdatedAtUtc);
+
+        modelBuilder.Entity<VehicleCareRecord>()
+            .HasIndex(v => new { v.ServiceDate, v.UpdatedAtUtc });
 
         modelBuilder.Entity<PushSubscriptionRecord>()
             .HasIndex(p => p.Endpoint)

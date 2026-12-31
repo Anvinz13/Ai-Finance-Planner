@@ -6,7 +6,6 @@ import {
   formatMoney,
   getDueBillAlerts,
   getNextMonthKey,
-  getPendingSplitItems,
   getPreviousMonthKey,
   parseMajorToMinor,
   todayIso,
@@ -15,7 +14,6 @@ import type {
   Bill,
   BillCategory,
   BillRepeat,
-  ExpenseSplit,
   SpendEntry,
   UserSettings,
 } from '../types/models';
@@ -25,7 +23,6 @@ interface Props {
   settings: UserSettings;
   bills: Bill[];
   spends: SpendEntry[];
-  expenseSplits: ExpenseSplit[];
   paydayDraftStep: number | null;
   onResumePayday: () => void;
   onAddBill: (bill: {
@@ -48,7 +45,6 @@ interface Props {
   ) => void;
   onMarkPaid: (bill: Bill) => void;
   onDeleteBill: (id: string) => void;
-  onGoSplit: () => void;
 }
 
 const BILL_CATEGORIES: { value: BillCategory; label: string }[] = [
@@ -84,14 +80,12 @@ export function BillsScreen({
   settings,
   bills,
   spends,
-  expenseSplits,
   paydayDraftStep,
   onResumePayday,
   onAddBill,
   onUpdateBill,
   onMarkPaid,
   onDeleteBill,
-  onGoSplit,
 }: Props) {
   const isNeeds = mode === 'needs';
   const categoryOptions = isNeeds ? NEED_CATEGORIES : BILL_CATEGORIES;
@@ -125,8 +119,6 @@ export function BillsScreen({
     billView === 'nextMonth' || (billView === 'customMonth' && selectedMonth > thisMonthKey);
   const targetFutureMonthKey = billView === 'nextMonth' ? nextMonthKey : selectedMonth;
   const { dueToday, dueSoon } = getDueBillAlerts(bills, today);
-  const pendingSplits = getPendingSplitItems(expenseSplits);
-  const pendingSplitsTotalMinor = pendingSplits.reduce((sum, item) => sum + item.remainingMinor, 0);
 
   const resetForm = () => {
     setEditingBillId(null);
@@ -308,51 +300,6 @@ export function BillsScreen({
               .join(' · ')}
           </span>
         </div>
-      )}
-
-      {!isNeeds && pendingSplits.length > 0 && (
-        <section className="card" aria-label="Pending Google Split Reminders">
-          <div className="row">
-            <div>
-              <h2 className="h3">Pending Google Split Reminders</h2>
-              <div className="muted tabular-nums">
-                {pendingSplits.length} unpaid split{pendingSplits.length === 1 ? '' : 's'} totaling{' '}
-                {formatMoney(pendingSplitsTotalMinor, settings.currencySymbol)}
-              </div>
-            </div>
-            <button type="button" className="btn btn-primary btn-nowrap" onClick={onGoSplit}>
-              Settle Splits
-            </button>
-          </div>
-          <div className="stack-tight">
-            {pendingSplits.map((item) => (
-              <div
-                key={`${item.split.id}:${item.participant.id}`}
-                className="list-item list-item-row"
-              >
-                <div className="list-item-main">
-                  <div className="btn-group" style={{ gap: 8 }}>
-                    <strong>{item.participant.name}</strong>
-                    <span className="muted">· {item.split.title}</span>
-                    {item.isLastMonth && <span className="badge badge-warn">Last Month</span>}
-                  </div>
-                  <div className="muted tabular-nums">
-                    {formatDate(item.split.splitDate, settings.dateFormat)}
-                    {item.split.note ? ` · ${item.split.note}` : ''}
-                  </div>
-                </div>
-                <div className="list-item-actions">
-                  <strong className="tabular-nums">
-                    {formatMoney(item.remainingMinor, settings.currencySymbol)}
-                  </strong>
-                  <button type="button" className="btn btn-nowrap" onClick={onGoSplit}>
-                    Settle
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
 
       <div className="mobile-list-first">

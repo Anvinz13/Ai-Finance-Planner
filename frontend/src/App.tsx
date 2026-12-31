@@ -4,7 +4,6 @@ import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import {
   BillsIcon,
-  ChartIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -22,9 +21,11 @@ import {
   ReportIcon,
   SearchIcon,
   SettingsIcon,
+  ShoppingBagIcon,
   SpendIcon,
   SplitIcon,
   SunIcon,
+  WrenchIcon,
 } from './components/Icons';
 import { ToastHost, type ToastMessage } from './components/ToastHost';
 import {
@@ -75,14 +76,17 @@ const GoogleSplitScreen = lazy(() =>
 const MonthlyReportScreen = lazy(() =>
   import('./screens/MonthlyReportScreen').then((m) => ({ default: m.MonthlyReportScreen })),
 );
-const ChartsScreen = lazy(() =>
-  import('./screens/ChartsScreen').then((m) => ({ default: m.ChartsScreen })),
-);
 const PetrolScreen = lazy(() =>
   import('./screens/PetrolScreen').then((m) => ({ default: m.PetrolScreen })),
 );
 const SettingsScreen = lazy(() =>
   import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
+const WishlistScreen = lazy(() =>
+  import('./screens/WishlistScreen').then((m) => ({ default: m.WishlistScreen })),
+);
+const VehicleCareScreen = lazy(() =>
+  import('./screens/VehicleCareScreen').then((m) => ({ default: m.VehicleCareScreen })),
 );
 import type {
   Bill,
@@ -105,6 +109,10 @@ import type {
   SplitParticipant,
   SplitSourceType,
   UserSettings,
+  VehicleCareRecord,
+  VehicleServiceType,
+  WishlistItem,
+  WishlistPriority,
 } from './types/models';
 
 type Screen =
@@ -119,10 +127,11 @@ type Screen =
   | 'goals'
   | 'coach'
   | 'daily'
-  | 'charts'
   | 'report'
   | 'settings'
-  | 'payday';
+  | 'payday'
+  | 'wishlist'
+  | 'vehicle-care';
 
 const VALID_SCREENS = new Set<Screen>([
   'home',
@@ -136,15 +145,17 @@ const VALID_SCREENS = new Set<Screen>([
   'goals',
   'coach',
   'daily',
-  'charts',
   'report',
   'settings',
   'payday',
+  'wishlist',
+  'vehicle-care',
 ]);
 
 function parseScreenFromHash(): Screen {
-  const raw = window.location.hash.replace(/^#\/?/, '').trim() as Screen;
-  return VALID_SCREENS.has(raw) ? raw : 'home';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (raw === 'charts') return 'report';
+  return VALID_SCREENS.has(raw as Screen) ? (raw as Screen) : 'home';
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -187,10 +198,11 @@ const SCREEN_ICONS: Record<Screen, ReactNode> = {
   petrol: <PetrolIcon size={18} />,
   split: <SplitIcon size={18} />,
   daily: <DailySpendIcon size={18} />,
-  charts: <ChartIcon size={18} />,
   report: <ReportIcon size={18} />,
   settings: <SettingsIcon size={18} />,
   payday: <GoalsIcon size={18} />,
+  wishlist: <ShoppingBagIcon size={18} />,
+  'vehicle-care': <WrenchIcon size={18} />,
 };
 
 const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = [
@@ -218,8 +230,7 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     label: 'Insights & App',
     items: [
       { id: 'daily', label: 'Daily Spend' },
-      { id: 'charts', label: 'Charts' },
-      { id: 'report', label: 'Monthly Report' },
+      { id: 'report', label: 'Reports & Charts' },
       { id: 'settings', label: 'Settings' },
     ],
   },
@@ -233,8 +244,7 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'split', label: 'Google Split' },
   { id: 'coach', label: 'Money Coach' },
   { id: 'daily', label: 'Daily Spend' },
-  { id: 'charts', label: 'Charts' },
-  { id: 'report', label: 'Monthly Report' },
+  { id: 'report', label: 'Reports & Charts' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -250,10 +260,11 @@ const SCREEN_TITLES: Record<Screen, string> = {
   goals: 'Saving Goals',
   coach: 'Money Coach',
   daily: 'Daily Spend',
-  charts: 'Income & Expense Charts',
-  report: 'Monthly Report',
+  report: 'Reports & Charts',
   settings: 'Settings',
   payday: '5-Minute Payday Plan',
+  wishlist: 'Shopping Wishlist',
+  'vehicle-care': 'Vehicle Care',
 };
 
 export function App() {
@@ -309,6 +320,8 @@ export function App() {
   const [petrolExpenses, setPetrolExpenses] = useState<PetrolExpense[]>([]);
   const [expenseSplits, setExpenseSplits] = useState<ExpenseSplit[]>([]);
   const [spendTemplates, setSpendTemplates] = useState<SpendTemplate[]>([]);
+  const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
+  const [vehicleCareRecords, setVehicleCareRecords] = useState<VehicleCareRecord[]>([]);
   const [splitPrefill, setSplitPrefill] = useState<SplitPrefill | null>(null);
   const [paydayDraft, setPaydayDraft] = useState<PaydayPlanDraft | null>(() => loadPaydayDraft());
 
@@ -325,6 +338,8 @@ export function App() {
     setPetrolExpenses(snap.petrolExpenses);
     setExpenseSplits(snap.expenseSplits);
     setSpendTemplates(snap.spendTemplates);
+    setWishlistItems(snap.wishlistItems);
+    setVehicleCareRecords(snap.vehicleCareRecords);
   };
 
   const runSync = async () => {
@@ -1114,6 +1129,212 @@ export function App() {
     void runSync();
   };
 
+  const handleAddWishlistItem = async (input: {
+    name: string;
+    category: string;
+    estimatedPriceMinor: number;
+    bucket: SpendBucket;
+    priority: WishlistPriority;
+    storeOrLink: string | null;
+    note: string | null;
+  }) => {
+    const now = new Date().toISOString();
+    const item: WishlistItem = {
+      id: crypto.randomUUID(),
+      name: input.name,
+      category: input.category,
+      estimatedPriceMinor: input.estimatedPriceMinor,
+      bucket: input.bucket,
+      priority: input.priority,
+      storeOrLink: input.storeOrLink,
+      note: input.note,
+      isPurchased: false,
+      purchasedDate: null,
+      spendEntryId: null,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    setWishlistItems((prev) => [item, ...prev]);
+    await saveLocalRecord('wishlistItems', item);
+    void runSync();
+  };
+
+  const handleMarkWishlistPurchased = async (item: WishlistItem) => {
+    const now = new Date().toISOString();
+    const today = todayIso();
+    const spend: SpendEntry = {
+      id: crypto.randomUUID(),
+      paydayCycleId: activeCycle?.id ?? null,
+      amountMinor: item.estimatedPriceMinor,
+      bucket: item.bucket,
+      category: item.category,
+      note: [item.name, item.storeOrLink, item.note].filter(Boolean).join(' · ') || null,
+      spendDate: today,
+      isNoSpend: false,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    const updatedItem: WishlistItem = {
+      ...item,
+      isPurchased: true,
+      purchasedDate: today,
+      spendEntryId: spend.id,
+      updatedAtUtc: now,
+    };
+    setSpends((prev) => [spend, ...prev]);
+    setWishlistItems((prev) => prev.map((w) => (w.id === item.id ? updatedItem : w)));
+    await saveLocalRecord('spendEntries', spend);
+    await saveLocalRecord('wishlistItems', updatedItem);
+    showToast(`Purchased "${item.name}" and logged spend.`);
+    void runSync();
+  };
+
+  const handleDeleteWishlistItem = async (item: WishlistItem) => {
+    const now = new Date().toISOString();
+    setWishlistItems((prev) => prev.filter((w) => w.id !== item.id));
+    await saveLocalRecord('wishlistItems', {
+      ...item,
+      isDeleted: true,
+      updatedAtUtc: now,
+    });
+    void runSync();
+  };
+
+  const handleUpdateWishlistItem = async (
+    item: WishlistItem,
+    updates: {
+      name: string;
+      category: string;
+      estimatedPriceMinor: number;
+      bucket: SpendBucket;
+      priority: WishlistPriority;
+      storeOrLink: string | null;
+      note: string | null;
+    },
+  ) => {
+    const now = new Date().toISOString();
+    const updated: WishlistItem = {
+      ...item,
+      ...updates,
+      updatedAtUtc: now,
+    };
+    setWishlistItems((prev) => prev.map((w) => (w.id === item.id ? updated : w)));
+    await saveLocalRecord('wishlistItems', updated);
+    void runSync();
+  };
+
+  const handleAddVehicleCare = async (input: {
+    vehicleName: string;
+    serviceType: VehicleServiceType;
+    amountMinor: number;
+    odometerKm: number | null;
+    serviceDate: string;
+    nextDueDate: string | null;
+    nextDueOdometerKm: number | null;
+    note: string | null;
+  }) => {
+    const now = new Date().toISOString();
+    const noteParts = [input.vehicleName, input.serviceType, input.note].filter(Boolean);
+    const spend: SpendEntry = {
+      id: crypto.randomUUID(),
+      paydayCycleId: activeCycle?.id ?? null,
+      amountMinor: input.amountMinor,
+      bucket: 'Needs',
+      category: 'Vehicle Care',
+      note: noteParts.length > 0 ? noteParts.join(' · ') : null,
+      spendDate: input.serviceDate,
+      isNoSpend: false,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    const record: VehicleCareRecord = {
+      id: crypto.randomUUID(),
+      spendEntryId: spend.id,
+      vehicleName: input.vehicleName,
+      serviceType: input.serviceType,
+      amountMinor: input.amountMinor,
+      odometerKm: input.odometerKm,
+      serviceDate: input.serviceDate,
+      nextDueDate: input.nextDueDate,
+      nextDueOdometerKm: input.nextDueOdometerKm,
+      note: input.note,
+      paydayCycleId: activeCycle?.id ?? null,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+      isDeleted: false,
+    };
+    setSpends((prev) => [spend, ...prev]);
+    setVehicleCareRecords((prev) => [record, ...prev]);
+    await saveLocalRecord('spendEntries', spend);
+    await saveLocalRecord('vehicleCareRecords', record);
+    void runSync();
+  };
+
+  const handleUpdateVehicleCare = async (
+    record: VehicleCareRecord,
+    updates: {
+      vehicleName: string;
+      serviceType: VehicleServiceType;
+      amountMinor: number;
+      odometerKm: number | null;
+      serviceDate: string;
+      nextDueDate: string | null;
+      nextDueOdometerKm: number | null;
+      note: string | null;
+    },
+  ) => {
+    const now = new Date().toISOString();
+    const updated: VehicleCareRecord = {
+      ...record,
+      ...updates,
+      updatedAtUtc: now,
+    };
+    setVehicleCareRecords((prev) => prev.map((r) => (r.id === record.id ? updated : r)));
+    await saveLocalRecord('vehicleCareRecords', updated);
+
+    if (record.spendEntryId) {
+      const linkedSpend = spends.find((s) => s.id === record.spendEntryId);
+      if (linkedSpend) {
+        const noteParts = [updates.vehicleName, updates.serviceType, updates.note].filter(Boolean);
+        const updatedSpend: SpendEntry = {
+          ...linkedSpend,
+          amountMinor: updates.amountMinor,
+          spendDate: updates.serviceDate,
+          note: noteParts.length > 0 ? noteParts.join(' · ') : null,
+          updatedAtUtc: now,
+        };
+        setSpends((prev) => prev.map((s) => (s.id === linkedSpend.id ? updatedSpend : s)));
+        await saveLocalRecord('spendEntries', updatedSpend);
+      }
+    }
+    void runSync();
+  };
+
+  const handleDeleteVehicleCare = async (record: VehicleCareRecord) => {
+    const now = new Date().toISOString();
+    setVehicleCareRecords((prev) => prev.filter((r) => r.id !== record.id));
+    await saveLocalRecord('vehicleCareRecords', {
+      ...record,
+      isDeleted: true,
+      updatedAtUtc: now,
+    });
+    if (record.spendEntryId) {
+      const linkedSpend = spends.find((s) => s.id === record.spendEntryId);
+      if (linkedSpend) {
+        setSpends((prev) => prev.filter((s) => s.id !== linkedSpend.id));
+        await saveLocalRecord('spendEntries', {
+          ...linkedSpend,
+          isDeleted: true,
+          updatedAtUtc: now,
+        });
+      }
+    }
+    void runSync();
+  };
+
   const handleOpenGoogleSplit = (prefill: SplitPrefill) => {
     setSplitPrefill(prefill);
     setScreen('split');
@@ -1245,11 +1466,12 @@ export function App() {
         ['goals', 'Saving Goals', 'target savings'],
         ['food', 'Food Budget & Bills', 'meals restaurant menu'],
         ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
+        ['vehicle-care', 'Vehicle Care', 'service oil insurance puc maintenance'],
+        ['wishlist', 'Shopping Wishlist', 'planned buy shopping wishlist'],
         ['split', 'Google Split', 'split friends shared expense settle'],
         ['coach', 'Money Coach', 'advice afford offline'],
         ['daily', 'Daily Spend', 'per day chart pie table breakdown'],
-        ['charts', 'Charts', 'income expense donut bar breakdown'],
-        ['report', 'Monthly Report', 'chart 6 months income'],
+        ['report', 'Reports & Charts', 'income expense donut bar breakdown chart 6 months csv pdf'],
         ['settings', 'Settings', 'currency date theme sync'],
         ['payday', '5-Minute Payday Plan', 'salary wizard split'],
       ] as [Screen, string, string][]
@@ -1431,7 +1653,7 @@ export function App() {
           <div className="top-bar-left">
             <div className="brand-lockup">
               <AppLogo size={26} className="app-logo" />
-              <span className="top-bar-title">{SCREEN_TITLES[screen]}</span>
+              <span className="top-bar-title">Finance Planner V2</span>
             </div>
           </div>
           <div className="top-bar-actions">
@@ -1547,11 +1769,10 @@ export function App() {
             cycles={cycles}
             spends={spends}
             bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
-            goals={goals}
             petrolExpenses={petrolExpenses}
             expenseSplits={expenseSplits}
-            paydayDraftStep={paydayDraft?.step ?? null}
-            onStartPaydayWizard={openPaydayWizard}
+            wishlistItems={wishlistItems}
+            vehicleCareRecords={vehicleCareRecords}
             onNavigate={(target) => setScreen(target)}
           />
         )}
@@ -1614,6 +1835,31 @@ export function App() {
           />
         )}
 
+        {screen === 'wishlist' && (
+          <WishlistScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            spends={spends}
+            wishlistItems={wishlistItems}
+            onAddWishlistItem={(w) => void handleAddWishlistItem(w)}
+            onUpdateWishlistItem={(item, u) => void handleUpdateWishlistItem(item, u)}
+            onMarkPurchased={(w) => void handleMarkWishlistPurchased(w)}
+            onDeleteWishlistItem={(w) => void handleDeleteWishlistItem(w)}
+          />
+        )}
+
+        {screen === 'vehicle-care' && (
+          <VehicleCareScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            petrolExpenses={petrolExpenses}
+            vehicleCareRecords={vehicleCareRecords}
+            onAddVehicleCare={(v) => void handleAddVehicleCare(v)}
+            onUpdateVehicleCare={(rec, u) => void handleUpdateVehicleCare(rec, u)}
+            onDeleteVehicleCare={(v) => void handleDeleteVehicleCare(v)}
+          />
+        )}
+
         {screen === 'bills' && (
           <BillsScreen
             key="bills"
@@ -1621,14 +1867,12 @@ export function App() {
             settings={settings}
             bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
             spends={spends}
-            expenseSplits={expenseSplits}
             paydayDraftStep={paydayDraft?.step ?? null}
             onResumePayday={openPaydayWizard}
             onAddBill={(b) => void handleAddBill(b)}
             onUpdateBill={(id, u) => void handleUpdateBill(id, u)}
             onMarkPaid={(b) => void handleMarkBillPaid(b)}
             onDeleteBill={(id) => void handleDeleteBill(id)}
-            onGoSplit={() => setScreen('split')}
           />
         )}
 
@@ -1639,14 +1883,12 @@ export function App() {
             settings={settings}
             bills={bills.filter((b) => b.kind === 'Need')}
             spends={spends}
-            expenseSplits={expenseSplits}
             paydayDraftStep={paydayDraft?.step ?? null}
             onResumePayday={openPaydayWizard}
             onAddBill={(b) => void handleAddBill(b)}
             onUpdateBill={(id, u) => void handleUpdateBill(id, u)}
             onMarkPaid={(b) => void handleMarkBillPaid(b)}
             onDeleteBill={(id) => void handleDeleteBill(id)}
-            onGoSplit={() => setScreen('split')}
           />
         )}
 
@@ -1692,12 +1934,7 @@ export function App() {
             activeCycle={activeCycle}
             spends={spends}
             overrides={overrides}
-            onOpenLogSpend={() => setScreen('spend')}
           />
-        )}
-
-        {screen === 'charts' && (
-          <ChartsScreen settings={settings} cycles={cycles} spends={spends} />
         )}
 
         {screen === 'report' && (

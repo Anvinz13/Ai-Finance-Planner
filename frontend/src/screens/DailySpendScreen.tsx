@@ -18,7 +18,6 @@ interface Props {
   activeCycle: PaydayCycle | null;
   spends: SpendEntry[];
   overrides: DailyLimitOverride[];
-  onOpenLogSpend: () => void;
 }
 
 interface DaySummary {
@@ -97,7 +96,6 @@ export function DailySpendScreen({
   activeCycle,
   spends,
   overrides,
-  onOpenLogSpend,
 }: Props) {
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(14);
   const today = todayIso();
@@ -251,10 +249,6 @@ export function DailySpendScreen({
             </button>
           ))}
         </div>
-
-        <button type="button" className="btn btn-primary" onClick={onOpenLogSpend}>
-          + Log Spend
-        </button>
       </div>
 
       <section aria-label="Daily spend summary" className="kpi-grid">

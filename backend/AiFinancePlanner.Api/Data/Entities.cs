@@ -224,3 +224,45 @@ public sealed class PushVapidConfig
     public string PrivateKey { get; set; } = string.Empty;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>
+/// Planned purchase item in the Shopping Wishlist.
+/// </summary>
+public sealed class WishlistItem
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = "Shopping";
+    public long EstimatedPriceMinor { get; set; }
+    public string Bucket { get; set; } = "Wants"; // Needs | Wants
+    public string Priority { get; set; } = "Medium"; // High | Medium | Low
+    public string? StoreOrLink { get; set; }
+    public string? Note { get; set; }
+    public bool IsPurchased { get; set; }
+    public DateOnly? PurchasedDate { get; set; }
+    public Guid? SpendEntryId { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
+
+/// <summary>
+/// Vehicle maintenance, service, insurance, or PUC record linked to optional spend tracking.
+/// </summary>
+public sealed class VehicleCareRecord
+{
+    public Guid Id { get; set; }
+    public Guid? SpendEntryId { get; set; }
+    public string VehicleName { get; set; } = string.Empty;
+    public string ServiceType { get; set; } = "Service / Oil Change";
+    public long AmountMinor { get; set; }
+    public double? OdometerKm { get; set; }
+    public DateOnly ServiceDate { get; set; }
+    public DateOnly? NextDueDate { get; set; }
+    public double? NextDueOdometerKm { get; set; }
+    public string? Note { get; set; }
+    public Guid? PaydayCycleId { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}
