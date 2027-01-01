@@ -39,6 +39,8 @@ public static class SyncEndpoints
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
             var vehicleCareRecords = await db.VehicleCareRecords.AsNoTracking()
                 .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
+            var moneyAdditions = await db.MoneyAdditions.AsNoTracking()
+                .Where(x => x.UpdatedAtUtc > cutoff).ToListAsync(ct);
 
             return Results.Ok(new SyncPayload(
                 settings,
@@ -54,7 +56,8 @@ public static class SyncEndpoints
                 expenseSplits,
                 spendTemplates,
                 wishlistItems,
-                vehicleCareRecords));
+                vehicleCareRecords,
+                moneyAdditions));
         });
 
         app.MapPost("/api/sync", async (SyncPayload incoming, AppDbContext db, CancellationToken ct) =>
@@ -84,6 +87,7 @@ public static class SyncEndpoints
             await UpsertByTimestampAsync(db, db.SpendTemplates, incoming.SpendTemplates ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.WishlistItems, incoming.WishlistItems ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
             await UpsertByTimestampAsync(db, db.VehicleCareRecords, incoming.VehicleCareRecords ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
+            await UpsertByTimestampAsync(db, db.MoneyAdditions, incoming.MoneyAdditions ?? [], x => x.Id, x => x.UpdatedAtUtc, ct);
 
             await db.SaveChangesAsync(ct);
 

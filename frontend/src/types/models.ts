@@ -232,6 +232,29 @@ export interface VehicleCareRecord {
   isDeleted: boolean;
 }
 
+export type MoneyAdditionSource =
+  | 'Lent Returned'
+  | 'Family / Friend'
+  | 'Gift'
+  | 'Refund'
+  | 'Other';
+
+export type MoneyAdditionBucket = 'Needs' | 'Wants' | 'Savings';
+
+export interface MoneyAddition {
+  id: string;
+  paydayCycleId: string | null;
+  amountMinor: number;
+  source: MoneyAdditionSource | (string & {});
+  fromPerson: string | null;
+  bucket: MoneyAdditionBucket;
+  receivedDate: string; // YYYY-MM-DD
+  note: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  isDeleted: boolean;
+}
+
 export type SyncEntityType =
   | 'settings'
   | 'paydayCycles'
@@ -245,7 +268,8 @@ export type SyncEntityType =
   | 'expenseSplits'
   | 'spendTemplates'
   | 'wishlistItems'
-  | 'vehicleCareRecords';
+  | 'vehicleCareRecords'
+  | 'moneyAdditions';
 
 export interface SyncOutboxItem {
   id: string;

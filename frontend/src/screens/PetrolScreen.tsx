@@ -9,7 +9,6 @@ import {
 import type {
   PaydayCycle,
   PetrolExpense,
-  SplitSourceType,
   UserSettings,
 } from '../types/models';
 
@@ -28,12 +27,6 @@ interface Props {
     note: string | null;
   }) => void;
   onDeletePetrolExpense: (expense: PetrolExpense) => void;
-  onSplitPetrol: (prefill: {
-    title: string;
-    totalAmountMinor: number;
-    sourceType: SplitSourceType;
-    sourceId: string;
-  }) => void;
 }
 
 export function PetrolScreen({
@@ -42,7 +35,6 @@ export function PetrolScreen({
   petrolExpenses,
   onAddPetrolExpense,
   onDeletePetrolExpense,
-  onSplitPetrol,
 }: Props) {
   const summary = getPetrolSummary(petrolExpenses, activeCycle);
 
@@ -374,20 +366,6 @@ export function PetrolScreen({
                       <strong className="tabular-nums">
                         {formatMoney(p.amountMinor, settings.currencySymbol)}
                       </strong>
-                      <button
-                        type="button"
-                        className="btn btn-nowrap"
-                        onClick={() =>
-                          onSplitPetrol({
-                            title: p.stationName ? `Petrol · ${p.stationName}` : 'Petrol Expense',
-                            totalAmountMinor: p.amountMinor,
-                            sourceType: 'Petrol',
-                            sourceId: p.id,
-                          })
-                        }
-                      >
-                        Google Split
-                      </button>
                       {confirmDeleteId === p.id ? (
                         <div className="btn-group" style={{ gap: 6 }}>
                           <button

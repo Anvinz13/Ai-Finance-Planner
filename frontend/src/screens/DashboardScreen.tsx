@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { DailySpendScreen } from './DailySpendScreen';
+import { MonthlyReportScreen } from './MonthlyReportScreen';
 import {
   addDaysIso,
   calculateLoggingStreak,
@@ -9,13 +11,12 @@ import {
   getDueBillAlerts,
   getEffectiveTodayLimit,
   getFoodBudgetStatus,
-  getPendingSplitItems,
   todayIso,
 } from '../domain/finance';
 import type {
   Bill,
   DailyLimitOverride,
-  ExpenseSplit,
+  MoneyAddition,
   PaydayCycle,
   SavingGoal,
   SpendEntry,
@@ -24,19 +25,20 @@ import type {
 
 type DashboardNavTarget =
   | 'spend'
-  | 'bills'
-  | 'split'
-  | 'report';
+  | 'bills';
+
+export type DashboardSectionTab = 'all' | 'overview' | 'daily' | 'monthly';
 
 interface Props {
   settings: UserSettings;
   cycles: PaydayCycle[];
   spends: SpendEntry[];
+  moneyAdditions: MoneyAddition[];
   bills: Bill[];
   goals: SavingGoal[];
-  expenseSplits: ExpenseSplit[];
   overrides: DailyLimitOverride[];
   paydayDraftStep: number | null;
+  initialTab?: DashboardSectionTab;
   onStartPaydayWizard: () => void;
   onNavigate: (target: DashboardNavTarget) => void;
 }
@@ -69,48 +71,52 @@ export function DashboardScreen({
   settings,
   cycles,
   spends,
+  moneyAdditions,
   bills,
   goals,
-  expenseSplits,
   overrides,
   paydayDraftStep,
+  initialTab = 'overview',
   onStartPaydayWizard,
   onNavigate,
 }: Props) {
+  const [sectionTab, setSectionTab] = useState<DashboardSectionTab>(initialTab);
   const [trendView, setTrendView] = useState<'chart' | 'table'>('chart');
   const [focusedDayIdx, setFocusedDayIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSectionTab(initialTab);
+  }, [initialTab]);
 
   const today = todayIso();
   const sym = settings.currencySymbol;
   const cycle = getActivePaydayCycle(cycles);
 
+  const activeBills = useMemo(() => bills.filter((b) => !b.isDeleted), [bills]);
+  const activeGoals = useMemo(() => goals.filter((g) => !g.isDeleted), [goals]);
+  const activeSpends = useMemo(() => spends.filter((s) => !s.isDeleted), [spends]);
+
   const todayLimit = useMemo(
-    () => getEffectiveTodayLimit(today, cycle, spends, settings, overrides),
-    [today, cycle, spends, settings, overrides],
+    () => getEffectiveTodayLimit(today, cycle, activeSpends, settings, overrides, moneyAdditions),
+    [today, cycle, activeSpends, settings, overrides, moneyAdditions],
   );
   const cycleRemaining = useMemo(
-    () => getCycleRemainingNeedsAndWants(cycle, spends),
-    [cycle, spends],
+    () => getCycleRemainingNeedsAndWants(cycle, activeSpends, moneyAdditions),
+    [cycle, activeSpends, moneyAdditions],
   );
-  const streak = useMemo(() => calculateLoggingStreak(spends, today), [spends, today]);
-  const dueAlerts = useMemo(() => getDueBillAlerts(bills, today), [bills, today]);
-  const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
-  const pendingSplits = getPendingSplitItems(expenseSplits);
+  const streak = useMemo(() => calculateLoggingStreak(activeSpends, today), [activeSpends, today]);
+  const dueAlerts = useMemo(() => getDueBillAlerts(activeBills, today), [activeBills, today]);
+  const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, activeSpends, today);
 
-  const unpaidBills = useMemo(() => bills.filter((b) => !b.isPaid), [bills]);
+  const unpaidBills = useMemo(() => activeBills.filter((b) => !b.isPaid), [activeBills]);
   const unpaidBillsTotalMinor = unpaidBills.reduce((sum, b) => sum + b.amountMinor, 0);
 
   const goalsTotals = useMemo(() => {
-    const saved = goals.reduce((sum, g) => sum + g.savedAmountMinor, 0);
-    const target = goals.reduce((sum, g) => sum + g.targetAmountMinor, 0);
+    const saved = activeGoals.reduce((sum, g) => sum + g.savedAmountMinor, 0);
+    const target = activeGoals.reduce((sum, g) => sum + g.targetAmountMinor, 0);
     const pct = target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
     return { saved, target, pct };
-  }, [goals]);
-
-  const pendingSplitsTotalMinor = pendingSplits.reduce(
-    (sum, item) => sum + item.remainingMinor,
-    0,
-  );
+  }, [activeGoals]);
 
   const todayRemainingMinor = todayLimit.effectiveMinor - todayLimit.spentTodayMinor;
   const todayOverMinor = todayRemainingMinor < 0 ? Math.abs(todayRemainingMinor) : 0;
@@ -137,7 +143,7 @@ export function DashboardScreen({
     const days: DayBar[] = [];
     for (let offset = -6; offset <= 0; offset += 1) {
       const d = addDaysIso(today, offset);
-      const daySpends = spends.filter((s) => !s.isNoSpend && s.spendDate === d);
+      const daySpends = activeSpends.filter((s) => !s.isNoSpend && s.spendDate === d);
       const needsMinor = daySpends
         .filter((s) => s.bucket === 'Needs')
         .reduce((sum, s) => sum + s.amountMinor, 0);
@@ -166,14 +172,14 @@ export function DashboardScreen({
 
   const recentSpends = useMemo(
     () =>
-      [...spends]
+      [...activeSpends]
         .filter((s) => !s.isNoSpend)
         .sort((a, b) => {
           const dateCmp = b.spendDate.localeCompare(a.spendDate);
           return dateCmp !== 0 ? dateCmp : b.createdAtUtc.localeCompare(a.createdAtUtc);
         })
         .slice(0, 5),
-    [spends],
+    [activeSpends],
   );
 
   const activeDay =
@@ -185,11 +191,38 @@ export function DashboardScreen({
   const wantsBadge = getBucketBadge(cycleRemaining.wantsSpentMinor, cycle?.wantsAmountMinor ?? 0);
   const foodBadge = getBucketBadge(foodStatus.spentMinor, foodStatus.allocatedMinor);
 
-  const attentionCount =
-    dueAlerts.dueToday.length + dueAlerts.dueSoon.length + pendingSplits.length;
+  const attentionCount = dueAlerts.dueToday.length + dueAlerts.dueSoon.length;
+
+  const showOverview = sectionTab === 'all' || sectionTab === 'overview';
+  const showDaily = sectionTab === 'all' || sectionTab === 'daily';
+  const showMonthly = sectionTab === 'all' || sectionTab === 'monthly';
 
   return (
     <div className="stack-lg">
+      <div className="tab-bar no-print" role="tablist" aria-label="Dashboard sections">
+        {(
+          [
+            ['overview', 'Overview'],
+            ['daily', 'Daily Spend'],
+            ['monthly', 'Monthly & Exports'],
+            ['all', 'All in One'],
+          ] as [DashboardSectionTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={sectionTab === id}
+            className={`tab-btn ${sectionTab === id ? 'active' : ''}`}
+            onClick={() => setSectionTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {showOverview && (
+      <div className="stack-lg no-print">
       {/* Cycle / Quick Action Hero Banner */}
       <section className="card card-hero" aria-label="Payday cycle overview">
         <div className="row" style={{ gap: 12 }}>
@@ -302,13 +335,13 @@ export function DashboardScreen({
           <div className="row-nowrap">
             <span className="kpi-label">Saving Goals</span>
             <span className="badge badge-accent">
-              {goals.length > 0 ? `${goalsTotals.pct}% saved` : '0 goals'}
+              {activeGoals.length > 0 ? `${goalsTotals.pct}% saved` : '0 goals'}
             </span>
           </div>
           <div className="kpi-value">{formatMoney(goalsTotals.saved, sym)}</div>
           <div className="kpi-meta">
-            {goals.length > 0
-              ? `Of ${formatMoney(goalsTotals.target, sym)} across ${goals.length} goal${goals.length === 1 ? '' : 's'}`
+            {activeGoals.length > 0
+              ? `Of ${formatMoney(goalsTotals.target, sym)} across ${activeGoals.length} goal${activeGoals.length === 1 ? '' : 's'}`
               : 'Add a saving goal to track progress'}
           </div>
         </article>
@@ -316,8 +349,9 @@ export function DashboardScreen({
 
       {/* Primary Analytical Split */}
       <div className="dashboard-split">
-        {/* Left: 7-Day Spend Trend & Budget Buckets */}
+        {/* Left: 7-Day Spend Trend (Overview tab only, since All in One includes Daily Spend) & Budget Buckets */}
         <div className="stack">
+          {sectionTab === 'overview' && (
           <section className="card" aria-label="Last 7 days spending">
             <div className="row" style={{ gap: 12 }}>
               <div>
@@ -471,6 +505,7 @@ export function DashboardScreen({
               </div>
             )}
           </section>
+          )}
 
           <section className="card" aria-label="Cycle budget buckets">
             <div className="row-nowrap">
@@ -478,7 +513,13 @@ export function DashboardScreen({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => onNavigate('report')}
+                onClick={() => {
+                  if (sectionTab === 'all') {
+                    document.getElementById('monthly-section')?.scrollIntoView({ behavior: 'smooth' });
+                  } else {
+                    setSectionTab('monthly');
+                  }
+                }}
               >
                 Full reports
               </button>
@@ -616,7 +657,7 @@ export function DashboardScreen({
               <div className="subcard">
                 <strong>You&apos;re caught up</strong>
                 <span className="muted">
-                  No bills due in the next 3 days and no pending expense splits.
+                  No bills due in the next 3 days.
                 </span>
               </div>
             ) : (
@@ -664,30 +705,6 @@ export function DashboardScreen({
                     </div>
                   </div>
                 ))}
-
-                {pendingSplits.length > 0 && (
-                  <div className="list-item">
-                    <div className="list-item-main">
-                      <strong>Pending Google Splits</strong>
-                      <span className="muted">
-                        {pendingSplits.length} unsettled share
-                        {pendingSplits.length === 1 ? '' : 's'}
-                      </span>
-                    </div>
-                    <div className="list-item-actions">
-                      <span className="badge badge-accent tabular-nums">
-                        {formatMoney(pendingSplitsTotalMinor, sym)}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => onNavigate('split')}
-                      >
-                        Settle
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </section>
@@ -695,13 +712,22 @@ export function DashboardScreen({
           <section className="card" aria-label="Recent spending">
             <div className="row-nowrap">
               <h2 className="h3">Recent Spends</h2>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onNavigate('spend')}
-              >
-                View all
-              </button>
+              <div className="btn-group" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => onNavigate('spend')}
+                >
+                  + Log Spend
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onNavigate('spend')}
+                >
+                  View all
+                </button>
+              </div>
             </div>
 
             {recentSpends.length === 0 ? (
@@ -745,6 +771,40 @@ export function DashboardScreen({
           </section>
         </div>
       </div>
+      </div>
+      )}
+
+      {showDaily && (
+        <div className="stack-lg no-print">
+          {sectionTab === 'all' && (
+            <h2 className="h2" style={{ marginTop: 8 }}>
+              Daily Spend Breakdown
+            </h2>
+          )}
+          <DailySpendScreen
+            settings={settings}
+            activeCycle={cycle}
+            spends={spends}
+            overrides={overrides}
+          />
+        </div>
+      )}
+
+      {showMonthly && (
+        <div id="monthly-section" className="stack-lg">
+          {sectionTab === 'all' && (
+            <h2 className="h2 no-print" style={{ marginTop: 8 }}>
+              Monthly Income, Expense &amp; Reports
+            </h2>
+          )}
+          <MonthlyReportScreen
+            settings={settings}
+            cycles={cycles}
+            spends={spends}
+            moneyAdditions={moneyAdditions}
+          />
+        </div>
+      )}
     </div>
   );
 }

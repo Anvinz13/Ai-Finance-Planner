@@ -5,12 +5,13 @@ import {
   getMonthlyStatistics,
   todayIso,
 } from '../domain/finance';
-import type { PaydayCycle, SpendEntry, UserSettings } from '../types/models';
+import type { MoneyAddition, PaydayCycle, SpendEntry, UserSettings } from '../types/models';
 
 interface Props {
   settings: UserSettings;
   cycles: PaydayCycle[];
   spends: SpendEntry[];
+  moneyAdditions: MoneyAddition[];
 }
 
 type ReportRange = 1 | 3 | 6 | 12 | 'all';
@@ -63,8 +64,8 @@ function formatSignedMoney(minor: number, symbol: string): string {
   return abs;
 }
 
-export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
-  const [range, setRange] = useState<ReportRange>(6);
+export function MonthlyReportScreen({ settings, cycles, spends, moneyAdditions }: Props) {
+  const [range, setRange] = useState<ReportRange>('all');
   const [viewMode, setViewMode] = useState<'table' | 'chart'>('table');
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('range');
@@ -72,8 +73,8 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
 
   const today = todayIso();
   const months = useMemo(
-    () => getMonthlyStatistics(cycles, spends, range, today),
-    [cycles, spends, range, today],
+    () => getMonthlyStatistics(cycles, spends, range, today, moneyAdditions),
+    [cycles, spends, range, today, moneyAdditions],
   );
 
   const selected =
@@ -88,6 +89,8 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
     );
   }, [spends, selected]);
 
+  const totalSalaryMinor = months.reduce((sum, m) => sum + m.salaryMinor, 0);
+  const totalAdditionalMoneyMinor = months.reduce((sum, m) => sum + m.additionalMoneyMinor, 0);
   const totalIncomeMinor = months.reduce((sum, m) => sum + m.incomeMinor, 0);
   const totalExpenseMinor = months.reduce((sum, m) => sum + m.expenseMinor, 0);
   const totalBalanceMinor = totalIncomeMinor - totalExpenseMinor;
@@ -143,6 +146,8 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
       exportScope === 'selectedMonth' && selected ? [selected] : [...months].reverse();
     const rows = scopeMonths.map((m) => [
       m.label,
+      formatMajorNumber(m.salaryMinor),
+      formatMajorNumber(m.additionalMoneyMinor),
       formatMajorNumber(m.incomeMinor),
       formatMajorNumber(m.expenseMinor),
       formatMajorNumber(m.balanceMinor),
@@ -153,6 +158,8 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
     if (scopeMonths.length > 1) {
       rows.push([
         'Total',
+        formatMajorNumber(totalSalaryMinor),
+        formatMajorNumber(totalAdditionalMoneyMinor),
         formatMajorNumber(totalIncomeMinor),
         formatMajorNumber(totalExpenseMinor),
         formatMajorNumber(totalBalanceMinor),
@@ -167,7 +174,9 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
       `finance-summary-${suffix}-${today}.csv`,
       [
         'Month',
-        `Income (${settings.currencyCode})`,
+        `Salary (${settings.currencyCode})`,
+        `Added Money (${settings.currencyCode})`,
+        `Total Income (${settings.currencyCode})`,
         `Expense (${settings.currencyCode})`,
         `Balance (${settings.currencyCode})`,
         `Needs (${settings.currencyCode})`,
@@ -224,52 +233,6 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
         </div>
       </section>
 
-      <section className="card no-print" aria-label="Report generator and download">
-        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <div>
-            <h2 className="h3">Report Generator</h2>
-            <div className="muted">
-              Download your monthly summary, detailed transactions (CSV), or save a PDF report.
-            </div>
-          </div>
-          <div className="segmented" role="group" aria-label="Export scope">
-            <button
-              type="button"
-              className={`segmented-btn ${exportScope === 'range' ? 'active' : ''}`}
-              aria-pressed={exportScope === 'range'}
-              onClick={() => setExportScope('range')}
-            >
-              {rangeLabel}
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${exportScope === 'selectedMonth' ? 'active' : ''}`}
-              aria-pressed={exportScope === 'selectedMonth'}
-              disabled={!selected}
-              onClick={() => setExportScope('selectedMonth')}
-            >
-              {selected ? selected.label : 'Selected Month'}
-            </button>
-          </div>
-        </div>
-        <div className="btn-group" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-primary" onClick={handleDownloadSummaryCsv}>
-            Download Summary CSV
-          </button>
-          <button type="button" className="btn" onClick={handleDownloadTransactionsCsv}>
-            Download Transactions CSV
-          </button>
-          <button type="button" className="btn" onClick={handlePrintPdf}>
-            Print / Save PDF
-          </button>
-        </div>
-        {exportStatus && (
-          <div className="caption" role="status">
-            {exportStatus}
-          </div>
-        )}
-      </section>
-
       <section aria-label="Monthly report summary metrics" className="kpi-grid">
         <article className="kpi-card">
           <span className="kpi-label">Total Income</span>
@@ -277,7 +240,9 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
             {formatMoney(totalIncomeMinor, settings.currencySymbol)}
           </div>
           <div className="kpi-meta">
-            Across {months.length} {months.length === 1 ? 'month' : 'months'}
+            {totalAdditionalMoneyMinor > 0
+              ? `Includes +${formatMoney(totalAdditionalMoneyMinor, settings.currencySymbol)} added money`
+              : `Across ${months.length} ${months.length === 1 ? 'month' : 'months'}`}
           </div>
         </article>
         <article className="kpi-card">
@@ -389,6 +354,8 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
               <thead>
                 <tr>
                   <th scope="col">Month</th>
+                  <th scope="col" className="num-col">Salary</th>
+                  <th scope="col" className="num-col">Added Money</th>
                   <th scope="col" className="num-col">Income</th>
                   <th scope="col" className="num-col">Expense</th>
                   <th scope="col" className="num-col">Balance</th>
@@ -418,6 +385,12 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                       <td>
                         <strong>{m.label}</strong>
                       </td>
+                      <td className="num-col muted">{formatMoney(m.salaryMinor, settings.currencySymbol)}</td>
+                      <td className="num-col" style={{ color: m.additionalMoneyMinor > 0 ? 'var(--success)' : 'var(--text-muted)' }}>
+                        {m.additionalMoneyMinor > 0
+                          ? `+${formatMoney(m.additionalMoneyMinor, settings.currencySymbol)}`
+                          : formatMoney(0, settings.currencySymbol)}
+                      </td>
                       <td className="num-col">{formatMoney(m.incomeMinor, settings.currencySymbol)}</td>
                       <td className="num-col">{formatMoney(m.expenseMinor, settings.currencySymbol)}</td>
                       <td className="num-col" style={{ color: balanceColor, fontWeight: 600 }}>
@@ -433,6 +406,12 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
               <tfoot>
                 <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border)' }}>
                   <td>Total</td>
+                  <td className="num-col muted">{formatMoney(totalSalaryMinor, settings.currencySymbol)}</td>
+                  <td className="num-col" style={{ color: totalAdditionalMoneyMinor > 0 ? 'var(--success)' : 'var(--text-muted)' }}>
+                    {totalAdditionalMoneyMinor > 0
+                      ? `+${formatMoney(totalAdditionalMoneyMinor, settings.currencySymbol)}`
+                      : formatMoney(0, settings.currencySymbol)}
+                  </td>
                   <td className="num-col">{formatMoney(totalIncomeMinor, settings.currencySymbol)}</td>
                   <td className="num-col">{formatMoney(totalExpenseMinor, settings.currencySymbol)}</td>
                   <td
@@ -461,7 +440,7 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
               </span>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--secondary)' }} />
-                Balance (abs)
+                Balance (+ / −)
               </span>
             </div>
 
@@ -510,6 +489,12 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                   const expH = Math.round((m.expenseMinor / maxVal) * chartHeight);
                   const balH = Math.round((Math.abs(m.balanceMinor) / maxVal) * chartHeight);
                   const isSelected = selected?.monthKey === m.monthKey;
+                  const spansMultipleYears =
+                    new Set(months.map((item) => item.monthKey.slice(0, 4))).size > 1;
+                  const monthShort = m.label.split(' ')[0];
+                  const xLabel = spansMultipleYears
+                    ? `${monthShort} '${m.monthKey.slice(2, 4)}`
+                    : monthShort;
 
                   return (
                     <g
@@ -562,6 +547,18 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                         rx="3"
                         fill={m.balanceMinor >= 0 ? 'var(--secondary)' : 'var(--error)'}
                       />
+                      {m.balanceMinor < 0 && balH > 0 && (
+                        <text
+                          x={groupX + 36.5}
+                          y={Math.max(chartTop + 8, chartBottom - balH - 3)}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="700"
+                          fill="var(--error)"
+                        >
+                          −
+                        </text>
+                      )}
                       <text
                         x={groupX + 21}
                         y="154"
@@ -570,7 +567,7 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
                         fontWeight={isSelected ? '700' : '500'}
                         fill={isSelected ? 'var(--text)' : 'var(--text-muted)'}
                       >
-                        {m.label.split(' ')[0]}
+                        {xLabel}
                       </text>
                     </g>
                   );
@@ -742,6 +739,52 @@ export function MonthlyReportScreen({ settings, cycles, spends }: Props) {
           )}
         </section>
       )}
+
+      <section className="card no-print" aria-label="Report generator and download">
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="h3">Report Generator</h2>
+            <div className="muted">
+              Download your monthly summary, detailed transactions (CSV), or save a PDF report.
+            </div>
+          </div>
+          <div className="segmented" role="group" aria-label="Export scope">
+            <button
+              type="button"
+              className={`segmented-btn ${exportScope === 'range' ? 'active' : ''}`}
+              aria-pressed={exportScope === 'range'}
+              onClick={() => setExportScope('range')}
+            >
+              {rangeLabel}
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${exportScope === 'selectedMonth' ? 'active' : ''}`}
+              aria-pressed={exportScope === 'selectedMonth'}
+              disabled={!selected}
+              onClick={() => setExportScope('selectedMonth')}
+            >
+              {selected ? selected.label : 'Selected Month'}
+            </button>
+          </div>
+        </div>
+        <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={handleDownloadSummaryCsv}>
+            Download Summary CSV
+          </button>
+          <button type="button" className="btn" onClick={handleDownloadTransactionsCsv}>
+            Download Transactions CSV
+          </button>
+          <button type="button" className="btn" onClick={handlePrintPdf}>
+            Print / Save PDF
+          </button>
+        </div>
+        {exportStatus && (
+          <div className="caption" role="status">
+            {exportStatus}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

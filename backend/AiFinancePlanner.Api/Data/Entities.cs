@@ -266,3 +266,21 @@ public sealed class VehicleCareRecord
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public bool IsDeleted { get; set; }
 }
+
+/// <summary>
+/// Additional money received (e.g., lent money returned, gift, family/friend, refund) — not salary.
+/// </summary>
+public sealed class MoneyAddition
+{
+    public Guid Id { get; set; }
+    public Guid? PaydayCycleId { get; set; }
+    public long AmountMinor { get; set; }
+    public string Source { get; set; } = "Lent Returned";
+    public string? FromPerson { get; set; }
+    public string Bucket { get; set; } = "Wants"; // Needs | Wants | Savings
+    public DateOnly ReceivedDate { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsDeleted { get; set; }
+}

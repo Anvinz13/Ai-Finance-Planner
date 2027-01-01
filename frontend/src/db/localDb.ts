@@ -4,6 +4,7 @@ import type {
   ExpenseSplit,
   FoodBill,
   FoodMenuItem,
+  MoneyAddition,
   PaydayCycle,
   PaydayPlanDraft,
   PetrolExpense,
@@ -18,7 +19,7 @@ import type {
 } from '../types/models';
 
 const DB_NAME = 'ai-finance-planner-db';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 const STORES = [
   'settings',
@@ -34,6 +35,7 @@ const STORES = [
   'spendTemplates',
   'wishlistItems',
   'vehicleCareRecords',
+  'moneyAdditions',
   'syncOutbox',
   'syncMeta',
 ] as const;
@@ -265,6 +267,7 @@ export interface LocalSnapshot {
   spendTemplates: SpendTemplate[];
   wishlistItems: WishlistItem[];
   vehicleCareRecords: VehicleCareRecord[];
+  moneyAdditions: MoneyAddition[];
 }
 
 async function ensureDefaultFoodMenu(): Promise<void> {
@@ -302,6 +305,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     spendTemplates,
     wishlistItems,
     vehicleCareRecords,
+    moneyAdditions,
   ] = await Promise.all([
     getSettings(),
     getAllActive<PaydayCycle>('paydayCycles'),
@@ -316,6 +320,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     getAllActive<SpendTemplate>('spendTemplates'),
     getAllActive<WishlistItem>('wishlistItems'),
     getAllActive<VehicleCareRecord>('vehicleCareRecords'),
+    getAllActive<MoneyAddition>('moneyAdditions'),
   ]);
 
   return {
@@ -332,6 +337,7 @@ export async function loadLocalSnapshot(): Promise<LocalSnapshot> {
     spendTemplates,
     wishlistItems,
     vehicleCareRecords,
+    moneyAdditions,
   };
 }
 

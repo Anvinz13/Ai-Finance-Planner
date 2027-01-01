@@ -23,7 +23,6 @@ import {
   SettingsIcon,
   ShoppingBagIcon,
   SpendIcon,
-  SplitIcon,
   SunIcon,
   WrenchIcon,
 } from './components/Icons';
@@ -40,17 +39,18 @@ import { syncWithServer } from './db/syncService';
 import {
   getActivePaydayCycle,
   getNextBillDueDate,
-  getParticipantPaidMinor,
   getPaydayCycleForDate,
-  parseSplitParticipants,
   todayIso,
 } from './domain/finance';
-import type { SplitPrefill } from './screens/GoogleSplitScreen';
+import { type DashboardSectionTab } from './screens/DashboardScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { SpendLogScreen } from './screens/SpendLogScreen';
 
 const PaydayWizard = lazy(() =>
   import('./components/PaydayWizard').then((m) => ({ default: m.PaydayWizard })),
+);
+const AddMoneyScreen = lazy(() =>
+  import('./screens/AddMoneyScreen').then((m) => ({ default: m.AddMoneyScreen })),
 );
 const DashboardScreen = lazy(() =>
   import('./screens/DashboardScreen').then((m) => ({ default: m.DashboardScreen })),
@@ -61,20 +61,11 @@ const BillsScreen = lazy(() =>
 const CoachScreen = lazy(() =>
   import('./screens/CoachScreen').then((m) => ({ default: m.CoachScreen })),
 );
-const DailySpendScreen = lazy(() =>
-  import('./screens/DailySpendScreen').then((m) => ({ default: m.DailySpendScreen })),
-);
 const FoodBudgetScreen = lazy(() =>
   import('./screens/FoodBudgetScreen').then((m) => ({ default: m.FoodBudgetScreen })),
 );
 const GoalsScreen = lazy(() =>
   import('./screens/GoalsScreen').then((m) => ({ default: m.GoalsScreen })),
-);
-const GoogleSplitScreen = lazy(() =>
-  import('./screens/GoogleSplitScreen').then((m) => ({ default: m.GoogleSplitScreen })),
-);
-const MonthlyReportScreen = lazy(() =>
-  import('./screens/MonthlyReportScreen').then((m) => ({ default: m.MonthlyReportScreen })),
 );
 const PetrolScreen = lazy(() =>
   import('./screens/PetrolScreen').then((m) => ({ default: m.PetrolScreen })),
@@ -94,10 +85,11 @@ import type {
   BillKind,
   BillRepeat,
   DailyLimitOverride,
-  ExpenseSplit,
   FoodBill,
   FoodBillLineItem,
   FoodMenuItem,
+  MoneyAddition,
+  MoneyAdditionBucket,
   PaydayCycle,
   PaydayPlanDraft,
   PetrolExpense,
@@ -105,9 +97,6 @@ import type {
   SpendBucket,
   SpendEntry,
   SpendTemplate,
-  SplitMode,
-  SplitParticipant,
-  SplitSourceType,
   UserSettings,
   VehicleCareRecord,
   VehicleServiceType,
@@ -120,10 +109,10 @@ type Screen =
   | 'dashboard'
   | 'food'
   | 'spend'
+  | 'add-money'
   | 'petrol'
   | 'bills'
   | 'needs'
-  | 'split'
   | 'goals'
   | 'coach'
   | 'daily'
@@ -138,10 +127,10 @@ const VALID_SCREENS = new Set<Screen>([
   'dashboard',
   'food',
   'spend',
+  'add-money',
   'petrol',
   'bills',
   'needs',
-  'split',
   'goals',
   'coach',
   'daily',
@@ -190,13 +179,13 @@ const SCREEN_ICONS: Record<Screen, ReactNode> = {
   home: <HomeIcon size={18} />,
   dashboard: <DailySpendIcon size={18} />,
   spend: <SpendIcon size={18} />,
+  'add-money': <PlusIcon size={18} />,
   bills: <BillsIcon size={18} />,
   needs: <NeedsIcon size={18} />,
   goals: <GoalsIcon size={18} />,
   coach: <CoachIcon size={18} />,
   food: <FoodIcon size={18} />,
   petrol: <PetrolIcon size={18} />,
-  split: <SplitIcon size={18} />,
   daily: <DailySpendIcon size={18} />,
   report: <ReportIcon size={18} />,
   settings: <SettingsIcon size={18} />,
@@ -212,9 +201,16 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
       { id: 'home', label: 'Home' },
       { id: 'dashboard', label: 'Dashboard' },
       { id: 'spend', label: 'Log Spend' },
+      { id: 'add-money', label: 'Add Money' },
+    ],
+  },
+  {
+    label: 'Planning',
+    items: [
       { id: 'bills', label: 'Bills' },
       { id: 'needs', label: 'Needs' },
       { id: 'goals', label: 'Goals' },
+      { id: 'wishlist', label: 'Wishlist' },
     ],
   },
   {
@@ -222,15 +218,13 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
     items: [
       { id: 'food', label: 'Food Budget' },
       { id: 'petrol', label: 'Petrol Expense' },
-      { id: 'split', label: 'Google Split' },
+      { id: 'vehicle-care', label: 'Vehicle Care' },
       { id: 'coach', label: 'Money Coach' },
     ],
   },
   {
-    label: 'Insights & App',
+    label: 'App',
     items: [
-      { id: 'daily', label: 'Daily Spend' },
-      { id: 'report', label: 'Reports & Charts' },
       { id: 'settings', label: 'Settings' },
     ],
   },
@@ -238,13 +232,13 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
 
 const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'add-money', label: 'Add Money' },
   { id: 'needs', label: 'Needs' },
+  { id: 'wishlist', label: 'Wishlist' },
   { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
-  { id: 'split', label: 'Google Split' },
+  { id: 'vehicle-care', label: 'Vehicle Care' },
   { id: 'coach', label: 'Money Coach' },
-  { id: 'daily', label: 'Daily Spend' },
-  { id: 'report', label: 'Reports & Charts' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -253,10 +247,10 @@ const SCREEN_TITLES: Record<Screen, string> = {
   dashboard: 'Dashboard',
   food: 'Food Budget & Bills',
   spend: 'Log Spend',
+  'add-money': 'Add Money Received',
   petrol: 'Petrol Expense',
   bills: 'Bills & Due Dates',
   needs: 'Needs',
-  split: 'Google Split',
   goals: 'Saving Goals',
   coach: 'Money Coach',
   daily: 'Daily Spend',
@@ -318,11 +312,10 @@ export function App() {
   const [foodMenuItems, setFoodMenuItems] = useState<FoodMenuItem[]>([]);
   const [foodBills, setFoodBills] = useState<FoodBill[]>([]);
   const [petrolExpenses, setPetrolExpenses] = useState<PetrolExpense[]>([]);
-  const [expenseSplits, setExpenseSplits] = useState<ExpenseSplit[]>([]);
+  const [moneyAdditions, setMoneyAdditions] = useState<MoneyAddition[]>([]);
   const [spendTemplates, setSpendTemplates] = useState<SpendTemplate[]>([]);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [vehicleCareRecords, setVehicleCareRecords] = useState<VehicleCareRecord[]>([]);
-  const [splitPrefill, setSplitPrefill] = useState<SplitPrefill | null>(null);
   const [paydayDraft, setPaydayDraft] = useState<PaydayPlanDraft | null>(() => loadPaydayDraft());
 
   const reloadLocal = async () => {
@@ -336,7 +329,7 @@ export function App() {
     setFoodMenuItems(snap.foodMenuItems);
     setFoodBills(snap.foodBills);
     setPetrolExpenses(snap.petrolExpenses);
-    setExpenseSplits(snap.expenseSplits);
+    setMoneyAdditions(snap.moneyAdditions);
     setSpendTemplates(snap.spendTemplates);
     setWishlistItems(snap.wishlistItems);
     setVehicleCareRecords(snap.vehicleCareRecords);
@@ -1335,115 +1328,47 @@ export function App() {
     void runSync();
   };
 
-  const handleOpenGoogleSplit = (prefill: SplitPrefill) => {
-    setSplitPrefill(prefill);
-    setScreen('split');
-  };
-
-  const handleCreateSplit = async (input: {
-    title: string;
-    totalAmountMinor: number;
-    splitMode: SplitMode;
-    participants: SplitParticipant[];
-    sourceType: SplitSourceType;
-    sourceId: string | null;
-    bucket: SpendBucket;
+  const handleAddMoney = async (input: {
+    amountMinor: number;
+    source: string;
+    fromPerson: string | null;
+    bucket: MoneyAdditionBucket;
+    receivedDate: string;
     note: string | null;
-    splitDate: string;
   }) => {
     const now = new Date().toISOString();
-    const split: ExpenseSplit = {
-      id: crypto.randomUUID(),
-      title: input.title,
-      totalAmountMinor: input.totalAmountMinor,
-      splitMode: input.splitMode,
-      paidBy: 'You',
-      participantsJson: JSON.stringify(input.participants),
-      sourceType: input.sourceType,
-      sourceId: input.sourceId,
-      bucket: input.bucket,
-      note: input.note,
-      splitDate: input.splitDate || todayIso(),
-      createdAtUtc: now,
-      updatedAtUtc: now,
-      isDeleted: false,
-    };
-    setExpenseSplits((prev) => [split, ...prev]);
-    await saveLocalRecord('expenseSplits', split);
-    void runSync();
-  };
-
-  const handleSettleSplitParticipant = async (
-    split: ExpenseSplit,
-    participantId: string,
-    amountMinor: number,
-    bucket: SpendBucket,
-  ) => {
-    const now = new Date().toISOString();
-    const today = todayIso();
-    const participants = parseSplitParticipants(split.participantsJson);
-    const target = participants.find((p) => p.id === participantId && !p.isSelf);
-    if (!target) return;
-
-    const alreadyPaid = getParticipantPaidMinor(target);
-    const remaining = Math.max(0, target.shareMinor - alreadyPaid);
-    if (remaining <= 0) return;
-
-    const appliedMinor = Math.min(amountMinor, remaining);
-    if (appliedMinor <= 0) return;
-
-    const updatedParticipants = participants.map((p) => {
-      if (p.id !== participantId) return p;
-      const nextPaid = alreadyPaid + appliedMinor;
-      return {
-        ...p,
-        paidMinor: nextPaid,
-        paidDate: today,
-        isPaid: nextPaid >= p.shareMinor,
-      };
-    });
-
-    const updatedSplit: ExpenseSplit = {
-      ...split,
-      participantsJson: JSON.stringify(updatedParticipants),
-      updatedAtUtc: now,
-    };
-
-    const targetCycle = getPaydayCycleForDate(cycles, split.splitDate);
-    const noteParts = [`Split: ${split.title} (${target.name})`];
-    if (split.note) noteParts.push(split.note);
-
-    // Use split.splitDate so settling last month's split this month still counts against last month's total.
-    const spendEntry: SpendEntry = {
+    const receivedDate = input.receivedDate || todayIso();
+    const targetCycle = getPaydayCycleForDate(cycles, receivedDate) ?? activeCycle;
+    const addition: MoneyAddition = {
       id: crypto.randomUUID(),
       paydayCycleId: targetCycle?.id ?? null,
-      amountMinor: appliedMinor,
-      bucket,
-      category: 'Google Split',
-      note: noteParts.join(' — '),
-      spendDate: split.splitDate,
-      isNoSpend: false,
+      amountMinor: input.amountMinor,
+      source: input.source,
+      fromPerson: input.fromPerson,
+      bucket: input.bucket,
+      receivedDate,
+      note: input.note,
       createdAtUtc: now,
       updatedAtUtc: now,
       isDeleted: false,
     };
 
-    setExpenseSplits((prev) => prev.map((s) => (s.id === split.id ? updatedSplit : s)));
-    setSpends((prev) => [spendEntry, ...prev]);
-    await saveLocalRecord('expenseSplits', updatedSplit);
-    await saveLocalRecord('spendEntries', spendEntry);
+    setMoneyAdditions((prev) => [addition, ...prev]);
+    await saveLocalRecord('moneyAdditions', addition);
+    showToast(`Added money (${input.source})`);
     void runSync();
   };
 
-  const handleDeleteSplit = async (id: string) => {
-    const target = expenseSplits.find((s) => s.id === id);
+  const handleDeleteMoney = async (id: string) => {
+    const target = moneyAdditions.find((a) => a.id === id);
     if (!target) return;
-    setExpenseSplits((prev) => prev.filter((s) => s.id !== id));
-    await saveLocalRecord('expenseSplits', {
+    setMoneyAdditions((prev) => prev.filter((a) => a.id !== id));
+    await saveLocalRecord('moneyAdditions', {
       ...target,
       isDeleted: true,
       updatedAtUtc: new Date().toISOString(),
     });
+    showToast('Money entry deleted', 'info');
     void runSync();
   };
 
@@ -1461,6 +1386,7 @@ export function App() {
         ['home', 'Home — Today’s Overview', 'home shortcuts'],
         ['dashboard', 'Dashboard', 'kpi overview budget daily limit bills goals'],
         ['spend', 'Log Spend & Spend History', 'expense add transaction history'],
+        ['add-money', 'Add Money Received', 'lent returned gift refund family friend add money'],
         ['bills', 'Bills & Due Dates', 'rent emi recharge'],
         ['needs', 'Needs', 'groceries essentials household health'],
         ['goals', 'Saving Goals', 'target savings'],
@@ -1468,7 +1394,6 @@ export function App() {
         ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
         ['vehicle-care', 'Vehicle Care', 'service oil insurance puc maintenance'],
         ['wishlist', 'Shopping Wishlist', 'planned buy shopping wishlist'],
-        ['split', 'Google Split', 'split friends shared expense settle'],
         ['coach', 'Money Coach', 'advice afford offline'],
         ['daily', 'Daily Spend', 'per day chart pie table breakdown'],
         ['report', 'Reports & Charts', 'income expense donut bar breakdown chart 6 months csv pdf'],
@@ -1683,29 +1608,31 @@ export function App() {
 
         <header className="desktop-header">
           <div className="desktop-header-left">
-            <nav aria-label="Breadcrumb" className="breadcrumbs">
-              <ol>
-                {screen !== 'home' ? (
-                  <>
-                    <li>
-                      <button
-                        type="button"
-                        className="breadcrumb-link"
-                        onClick={() => setScreen('home')}
-                      >
-                        Home
-                      </button>
-                    </li>
-                    <li aria-hidden="true" className="breadcrumb-sep">
-                      /
-                    </li>
-                  </>
-                ) : null}
-                <li aria-current="page" className="breadcrumb-current">
-                  {SCREEN_TITLES[screen]}
-                </li>
-              </ol>
-            </nav>
+            {screen !== 'home' ? (
+              <nav aria-label="Breadcrumb" className="breadcrumbs">
+                <ol>
+                  <li>
+                    <button
+                      type="button"
+                      className="breadcrumb-link"
+                      onClick={() => setScreen('home')}
+                    >
+                      Home
+                    </button>
+                  </li>
+                  <li aria-hidden="true" className="breadcrumb-sep">
+                    /
+                  </li>
+                  <li aria-current="page" className="breadcrumb-current">
+                    {SCREEN_TITLES[screen]}
+                  </li>
+                </ol>
+              </nav>
+            ) : (
+              <span className="muted" aria-hidden="true">
+                Quick Overview &amp; Shortcuts
+              </span>
+            )}
           </div>
 
           <div className="desktop-header-actions">
@@ -1768,25 +1695,33 @@ export function App() {
             settings={settings}
             cycles={cycles}
             spends={spends}
+            moneyAdditions={moneyAdditions}
             bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
+            overrides={overrides}
             petrolExpenses={petrolExpenses}
-            expenseSplits={expenseSplits}
             wishlistItems={wishlistItems}
             vehicleCareRecords={vehicleCareRecords}
             onNavigate={(target) => setScreen(target)}
           />
         )}
 
-        {screen === 'dashboard' && (
+        {(screen === 'dashboard' || screen === 'daily' || screen === 'report') && (
           <DashboardScreen
             settings={settings}
             cycles={cycles}
             spends={spends}
+            moneyAdditions={moneyAdditions}
             bills={bills.filter((b) => (b.kind ?? 'Bill') === 'Bill')}
             goals={goals}
-            expenseSplits={expenseSplits}
             overrides={overrides}
             paydayDraftStep={paydayDraft?.step ?? null}
+            initialTab={
+              (screen === 'daily'
+                ? 'daily'
+                : screen === 'report'
+                  ? 'monthly'
+                  : 'overview') as DashboardSectionTab
+            }
             onStartPaydayWizard={openPaydayWizard}
             onNavigate={(target) => setScreen(target)}
           />
@@ -1804,7 +1739,16 @@ export function App() {
             onDeleteMenuItem={(id) => void handleDeleteFoodMenuItem(id)}
             onGenerateBill={(input) => handleGenerateFoodBill(input)}
             onDeleteBill={(bill) => void handleDeleteFoodBill(bill)}
-            onSplitBill={(prefill) => handleOpenGoogleSplit(prefill)}
+          />
+        )}
+
+        {screen === 'add-money' && (
+          <AddMoneyScreen
+            settings={settings}
+            activeCycle={activeCycle}
+            moneyAdditions={moneyAdditions}
+            onAddMoney={(m) => void handleAddMoney(m)}
+            onDeleteMoney={(id) => void handleDeleteMoney(id)}
           />
         )}
 
@@ -1831,7 +1775,6 @@ export function App() {
             petrolExpenses={petrolExpenses}
             onAddPetrolExpense={(p) => void handleAddPetrolExpense(p)}
             onDeletePetrolExpense={(p) => void handleDeletePetrolExpense(p)}
-            onSplitPetrol={(prefill) => handleOpenGoogleSplit(prefill)}
           />
         )}
 
@@ -1892,20 +1835,6 @@ export function App() {
           />
         )}
 
-        {screen === 'split' && (
-          <GoogleSplitScreen
-            settings={settings}
-            splits={expenseSplits}
-            prefill={splitPrefill}
-            onClearPrefill={() => setSplitPrefill(null)}
-            onCreateSplit={(s) => void handleCreateSplit(s)}
-            onSettleParticipant={(sp, pid, amt, bkt) =>
-              void handleSettleSplitParticipant(sp, pid, amt, bkt)
-            }
-            onDeleteSplit={(id) => void handleDeleteSplit(id)}
-          />
-        )}
-
         {screen === 'goals' && (
           <GoalsScreen
             settings={settings}
@@ -1926,19 +1855,6 @@ export function App() {
             goals={goals}
             overrides={overrides}
           />
-        )}
-
-        {screen === 'daily' && (
-          <DailySpendScreen
-            settings={settings}
-            activeCycle={activeCycle}
-            spends={spends}
-            overrides={overrides}
-          />
-        )}
-
-        {screen === 'report' && (
-          <MonthlyReportScreen settings={settings} cycles={cycles} spends={spends} />
         )}
 
         {screen === 'settings' && (
@@ -1992,13 +1908,14 @@ export function App() {
         <button
           type="button"
           className={`nav-item nav-item-add ${screen === 'spend' ? 'active' : ''}`}
-          aria-label="Create spend log"
+          aria-label="Log spend"
           aria-current={screen === 'spend' ? 'page' : undefined}
           onClick={() => setScreen('spend')}
         >
           <span className="nav-item-add-btn" aria-hidden="true">
-            <PlusIcon size={22} />
+            <PlusIcon size={20} />
           </span>
+          <span>Log</span>
         </button>
         <button
           type="button"
@@ -2069,7 +1986,14 @@ export function App() {
                 className="btn"
                 onClick={cycleThemeMode}
               >
-                {themeLabel}
+                {themeMode === 'dark' ? (
+                  <MoonIcon size={18} />
+                ) : themeMode === 'light' ? (
+                  <SunIcon size={18} />
+                ) : (
+                  <MonitorIcon size={18} />
+                )}
+                <span>{themeLabel}</span>
               </button>
             </div>
           </div>

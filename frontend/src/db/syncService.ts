@@ -12,6 +12,7 @@ import type {
   ExpenseSplit,
   FoodBill,
   FoodMenuItem,
+  MoneyAddition,
   PaydayCycle,
   PetrolExpense,
   SavingGoal,
@@ -38,6 +39,7 @@ interface SyncServerResponse {
   spendTemplates?: SpendTemplate[];
   wishlistItems?: WishlistItem[];
   vehicleCareRecords?: VehicleCareRecord[];
+  moneyAdditions?: MoneyAddition[];
   serverTimestampUtc: string;
 }
 
@@ -101,6 +103,9 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
           vehicleCareRecords: outbox
             .filter((i) => i.entityType === 'vehicleCareRecords')
             .map((i) => i.payload),
+          moneyAdditions: outbox
+            .filter((i) => i.entityType === 'moneyAdditions')
+            .map((i) => i.payload),
           serverTimestampUtc: new Date().toISOString(),
         }),
       });
@@ -146,6 +151,7 @@ async function performSync(): Promise<{ ok: boolean; message: string }> {
     for (const st of data.spendTemplates ?? []) await saveLocalRecord('spendTemplates', st, false);
     for (const wi of data.wishlistItems ?? []) await saveLocalRecord('wishlistItems', wi, false);
     for (const vc of data.vehicleCareRecords ?? []) await saveLocalRecord('vehicleCareRecords', vc, false);
+    for (const ma of data.moneyAdditions ?? []) await saveLocalRecord('moneyAdditions', ma, false);
 
     await setLastSyncTime(data.serverTimestampUtc);
     return { ok: true, message: 'Synced' };

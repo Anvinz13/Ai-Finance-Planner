@@ -369,7 +369,7 @@ h3 {
 }
 
 .sidebar .top-bar-title {
-  font-size: 14px;
+  font-size: 16px;
   letter-spacing: -0.015em;
 }
 
@@ -676,13 +676,13 @@ h3 {
 }
 
 .btn-sm {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 12px;
   font-size: 13px;
 }
 
 .btn-ghost-danger {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 10px;
   border-color: transparent;
   background: transparent;
@@ -993,7 +993,7 @@ textarea.input {
 }
 
 .spend-tile-sub {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.85;
 }
 
@@ -1001,8 +1001,8 @@ textarea.input {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
@@ -1012,6 +1012,12 @@ textarea.input {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.spend-tile-remove::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
 }
 
 .spend-tile-remove:hover {
@@ -1081,10 +1087,53 @@ textarea.input {
 
 @media (max-width: 639px) {
   .segmented-btn {
-    min-height: 36px;
+    min-height: 40px;
     padding: 6px 10px;
     font-size: 13px;
   }
+}
+
+/* Section Underline Tabs */
+.tab-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.tab-btn:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.tab-btn.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
 }
 
 /* Badges & Status pills */
@@ -1584,10 +1633,10 @@ textarea.input {
 }
 
 .sidebar-collapse-btn {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   flex-shrink: 0;
 }
@@ -1607,7 +1656,7 @@ textarea.input {
 
 .nav-group-label {
   padding: 4px 12px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2157,7 +2206,7 @@ textarea.input {
 
 @media (min-width: 1024px) {
   .home-tiles-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
   }
 }
@@ -2205,7 +2254,7 @@ textarea.input {
 }
 
 .home-tile-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.25;
   color: var(--text);
@@ -2421,6 +2470,7 @@ textarea.input {
   .sidebar,
   .bottom-nav,
   .top-bar,
+  .desktop-header,
   .no-print {
     display: none !important;
   }

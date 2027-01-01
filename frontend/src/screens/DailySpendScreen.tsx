@@ -318,7 +318,7 @@ export function DailySpendScreen({
                   className="legend-swatch"
                   style={{ background: 'var(--accent)', opacity: 0.7 }}
                 />
-                Daily Limit ({formatMoney(referenceLimitMinor, settings.currencySymbol)})
+                Selected Day Limit ({formatMoney(referenceLimitMinor, settings.currencySymbol)})
               </span>
             )}
           </div>

@@ -5,6 +5,7 @@ import type {
   DateFormatOption,
   ExpenseSplit,
   FoodBillLineItem,
+  MoneyAddition,
   PaydayCycle,
   PetrolExpense,
   SavingGoal,
@@ -99,6 +100,7 @@ export function getCycleEndDate(cycle: PaydayCycle): string {
 export function getCycleRemainingNeedsAndWants(
   cycle: PaydayCycle | null,
   spends: SpendEntry[],
+  moneyAdditions: MoneyAddition[] = [],
 ): { needsLeftMinor: number; wantsLeftMinor: number; needsSpentMinor: number; wantsSpentMinor: number } {
   if (!cycle) {
     return { needsLeftMinor: 0, wantsLeftMinor: 0, needsSpentMinor: 0, wantsSpentMinor: 0 };
@@ -111,11 +113,21 @@ export function getCycleRemainingNeedsAndWants(
     .filter((s) => s.bucket === 'Wants')
     .reduce((sum, s) => sum + s.amountMinor, 0);
 
+  const cycleAdditions = moneyAdditions.filter(
+    (a) => !a.isDeleted && a.receivedDate >= cycle.paydayDate,
+  );
+  const needsAddedMinor = cycleAdditions
+    .filter((a) => a.bucket === 'Needs')
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+  const wantsAddedMinor = cycleAdditions
+    .filter((a) => a.bucket === 'Wants')
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+
   return {
     needsSpentMinor,
     wantsSpentMinor,
-    needsLeftMinor: Math.max(0, cycle.needsAmountMinor - needsSpentMinor),
-    wantsLeftMinor: Math.max(0, cycle.wantsAmountMinor - wantsSpentMinor),
+    needsLeftMinor: Math.max(0, cycle.needsAmountMinor + needsAddedMinor - needsSpentMinor),
+    wantsLeftMinor: Math.max(0, cycle.wantsAmountMinor + wantsAddedMinor - wantsSpentMinor),
   };
 }
 
@@ -125,6 +137,7 @@ export function getPlannedDailyLimit(
   spends: SpendEntry[],
   settings: UserSettings,
   overrides: DailyLimitOverride[],
+  moneyAdditions: MoneyAddition[] = [],
 ): number {
   const override = overrides.find((o) => o.date === dateIso);
   if (override) return override.limitMinor;
@@ -143,7 +156,11 @@ export function getPlannedDailyLimit(
   if (!cycle) return 0;
   const endIso = getCycleEndDate(cycle);
   const daysLeft = Math.max(1, daysBetweenIso(dateIso, endIso) + 1);
-  const { needsLeftMinor, wantsLeftMinor } = getCycleRemainingNeedsAndWants(cycle, spends);
+  const { needsLeftMinor, wantsLeftMinor } = getCycleRemainingNeedsAndWants(
+    cycle,
+    spends,
+    moneyAdditions,
+  );
   return Math.floor((needsLeftMinor + wantsLeftMinor) / daysLeft);
 }
 
@@ -153,10 +170,18 @@ export function getEffectiveTodayLimit(
   spends: SpendEntry[],
   settings: UserSettings,
   overrides: DailyLimitOverride[],
+  moneyAdditions: MoneyAddition[] = [],
 ): { plannedMinor: number; effectiveMinor: number; yesterdayOverspendMinor: number; spentTodayMinor: number } {
-  const plannedMinor = getPlannedDailyLimit(today, cycle, spends, settings, overrides);
+  const plannedMinor = getPlannedDailyLimit(today, cycle, spends, settings, overrides, moneyAdditions);
   const yesterday = addDaysIso(today, -1);
-  const yesterdayLimit = getPlannedDailyLimit(yesterday, cycle, spends, settings, overrides);
+  const yesterdayLimit = getPlannedDailyLimit(
+    yesterday,
+    cycle,
+    spends,
+    settings,
+    overrides,
+    moneyAdditions,
+  );
   const yesterdaySpent = spends
     .filter((s) => !s.isNoSpend && s.spendDate === yesterday)
     .reduce((sum, s) => sum + s.amountMinor, 0);
@@ -244,6 +269,8 @@ export interface MonthlySummary {
 export interface MonthlyStatistic {
   monthKey: string; // YYYY-MM
   label: string;
+  salaryMinor: number;
+  additionalMoneyMinor: number;
   incomeMinor: number;
   expenseMinor: number;
   balanceMinor: number;
@@ -251,6 +278,7 @@ export interface MonthlyStatistic {
   wantsMinor: number;
   entryCount: number;
   cycleCount: number;
+  additionCount: number;
 }
 
 export interface CategoryBreakdownItem {
@@ -266,16 +294,19 @@ export function getMonthlyStatistics(
   spends: SpendEntry[],
   monthsCount: number | 'all' = 6,
   today = todayIso(),
+  moneyAdditions: MoneyAddition[] = [],
 ): MonthlyStatistic[] {
   const [y, m] = today.split('-').map(Number);
   const activeCycles = cycles.filter((c) => !c.isDeleted);
   const activeSpends = spends.filter((s) => !s.isDeleted && !s.isNoSpend);
+  const activeAdditions = moneyAdditions.filter((a) => !a.isDeleted);
 
   let totalMonths = typeof monthsCount === 'number' ? monthsCount : 6;
   if (monthsCount === 'all') {
     const allMonthKeys = [
       ...activeCycles.map((c) => c.paydayDate.slice(0, 7)),
       ...activeSpends.map((s) => s.spendDate.slice(0, 7)),
+      ...activeAdditions.map((a) => a.receivedDate.slice(0, 7)),
       today.slice(0, 7),
     ].filter((k) => /^\d{4}-\d{2}$/.test(k));
     const earliest = allMonthKeys.sort()[0] ?? today.slice(0, 7);
@@ -293,8 +324,11 @@ export function getMonthlyStatistics(
 
     const monthCycles = activeCycles.filter((c) => c.paydayDate.startsWith(monthKey));
     const monthSpends = activeSpends.filter((s) => s.spendDate.startsWith(monthKey));
+    const monthAdditions = activeAdditions.filter((a) => a.receivedDate.startsWith(monthKey));
 
-    const incomeMinor = monthCycles.reduce((sum, c) => sum + c.salaryMinor, 0);
+    const salaryMinor = monthCycles.reduce((sum, c) => sum + c.salaryMinor, 0);
+    const additionalMoneyMinor = monthAdditions.reduce((sum, a) => sum + a.amountMinor, 0);
+    const incomeMinor = salaryMinor + additionalMoneyMinor;
     const expenseMinor = monthSpends.reduce((sum, s) => sum + s.amountMinor, 0);
     const needsMinor = monthSpends
       .filter((s) => s.bucket === 'Needs')
@@ -306,6 +340,8 @@ export function getMonthlyStatistics(
     result.push({
       monthKey,
       label,
+      salaryMinor,
+      additionalMoneyMinor,
       incomeMinor,
       expenseMinor,
       balanceMinor: incomeMinor - expenseMinor,
@@ -313,6 +349,7 @@ export function getMonthlyStatistics(
       wantsMinor,
       entryCount: monthSpends.length,
       cycleCount: monthCycles.length,
+      additionCount: monthAdditions.length,
     });
   }
 

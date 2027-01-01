@@ -13,7 +13,6 @@ import type {
   PaydayCycle,
   SpendBucket,
   SpendEntry,
-  SplitSourceType,
   UserSettings,
 } from '../types/models';
 
@@ -33,12 +32,6 @@ interface Props {
     note: string | null;
   }) => FoodBill;
   onDeleteBill: (bill: FoodBill) => void;
-  onSplitBill: (prefill: {
-    title: string;
-    totalAmountMinor: number;
-    sourceType: SplitSourceType;
-    sourceId: string;
-  }) => void;
 }
 
 const FOOD_CATEGORIES = ['All', 'Meals', 'Drinks', 'Snacks', 'Dining', 'Groceries'] as const;
@@ -54,7 +47,6 @@ export function FoodBudgetScreen({
   onDeleteMenuItem,
   onGenerateBill,
   onDeleteBill,
-  onSplitBill,
 }: Props) {
   const status = getFoodBudgetStatus(settings.foodBudgetMinor, activeCycle, spends);
 
@@ -237,7 +229,7 @@ export function FoodBudgetScreen({
           <span className={`badge ${badgeClass}`}>{badgeLabel}</span>
         </div>
 
-        <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        <div className="kpi-grid">
           <div className="subcard">
             <span className="kpi-label">Allocated</span>
             <strong className="kpi-value">
@@ -333,20 +325,6 @@ export function FoodBudgetScreen({
               {formatMoney(lastReceipt.remainingAfterMinor, settings.currencySymbol)}
             </strong>
           </span>
-          <button
-            type="button"
-            className="btn btn-nowrap"
-            onClick={() =>
-              onSplitBill({
-                title: `Food Bill ${lastReceipt.bill.billNumber}`,
-                totalAmountMinor: lastReceipt.bill.totalAmountMinor,
-                sourceType: 'FoodBill',
-                sourceId: lastReceipt.bill.id,
-              })
-            }
-          >
-            Split with Google Split
-          </button>
         </div>
       )}
 
@@ -708,20 +686,6 @@ export function FoodBudgetScreen({
                     <strong className="tabular-nums">
                       {formatMoney(bill.totalAmountMinor, settings.currencySymbol)}
                     </strong>
-                    <button
-                      type="button"
-                      className="btn btn-nowrap"
-                      onClick={() =>
-                        onSplitBill({
-                          title: `Food Bill ${bill.billNumber}`,
-                          totalAmountMinor: bill.totalAmountMinor,
-                          sourceType: 'FoodBill',
-                          sourceId: bill.id,
-                        })
-                      }
-                    >
-                      Google Split
-                    </button>
                     {confirmDeleteBillId === bill.id ? (
                       <div className="btn-group" style={{ gap: 6 }}>
                         <button

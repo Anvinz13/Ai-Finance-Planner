@@ -227,6 +227,21 @@ static void EnsureSchemaUpToDate(AppDbContext db)
                 IsDeleted INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_VehicleCareRecords_ServiceDate_UpdatedAtUtc ON VehicleCareRecords (ServiceDate, UpdatedAtUtc);
+
+            CREATE TABLE IF NOT EXISTS MoneyAdditions (
+                Id TEXT NOT NULL CONSTRAINT PK_MoneyAdditions PRIMARY KEY,
+                PaydayCycleId TEXT NULL,
+                AmountMinor INTEGER NOT NULL,
+                Source TEXT NOT NULL,
+                FromPerson TEXT NULL,
+                Bucket TEXT NOT NULL,
+                ReceivedDate TEXT NOT NULL,
+                Note TEXT NULL,
+                CreatedAtUtc TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL,
+                IsDeleted INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_MoneyAdditions_ReceivedDate_UpdatedAtUtc ON MoneyAdditions (ReceivedDate, UpdatedAtUtc);
             """;
 
         using var createCmd = conn.CreateCommand();

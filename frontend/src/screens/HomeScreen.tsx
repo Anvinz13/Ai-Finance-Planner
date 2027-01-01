@@ -4,23 +4,25 @@ import {
   DailySpendIcon,
   FoodIcon,
   PetrolIcon,
+  PlusIcon,
   SettingsIcon,
   ShoppingBagIcon,
   SpendIcon,
-  SplitIcon,
   WrenchIcon,
 } from '../components/Icons';
 import {
   formatMoney,
   getActivePaydayCycle,
+  getCycleRemainingNeedsAndWants,
+  getEffectiveTodayLimit,
   getFoodBudgetStatus,
-  getPendingSplitItems,
   getPetrolSummary,
   todayIso,
 } from '../domain/finance';
 import type {
   Bill,
-  ExpenseSplit,
+  DailyLimitOverride,
+  MoneyAddition,
   PaydayCycle,
   PetrolExpense,
   SpendEntry,
@@ -32,10 +34,10 @@ import type {
 type HomeNavTarget =
   | 'dashboard'
   | 'spend'
+  | 'add-money'
   | 'food'
   | 'petrol'
   | 'bills'
-  | 'split'
   | 'wishlist'
   | 'vehicle-care'
   | 'settings';
@@ -44,9 +46,10 @@ interface Props {
   settings: UserSettings;
   cycles: PaydayCycle[];
   spends: SpendEntry[];
+  moneyAdditions: MoneyAddition[];
   bills: Bill[];
+  overrides: DailyLimitOverride[];
   petrolExpenses: PetrolExpense[];
-  expenseSplits: ExpenseSplit[];
   wishlistItems: WishlistItem[];
   vehicleCareRecords: VehicleCareRecord[];
   onNavigate: (target: HomeNavTarget) => void;
@@ -56,20 +59,49 @@ export function HomeScreen({
   settings,
   cycles,
   spends,
+  moneyAdditions,
   bills,
+  overrides,
   petrolExpenses,
-  expenseSplits,
   wishlistItems,
   vehicleCareRecords,
   onNavigate,
 }: Props) {
   const today = todayIso();
+  const sym = settings.currencySymbol;
+  const currentMonthKey = today.slice(0, 7);
   const cycle = getActivePaydayCycle(cycles);
+  const activeSpends = spends.filter((s) => !s.isDeleted);
+  const todayLimit = getEffectiveTodayLimit(
+    today,
+    cycle,
+    activeSpends,
+    settings,
+    overrides,
+    moneyAdditions,
+  );
+  const cycleRemaining = getCycleRemainingNeedsAndWants(cycle, activeSpends, moneyAdditions);
+  const cycleTotalLeft = cycleRemaining.needsLeftMinor + cycleRemaining.wantsLeftMinor;
+  const todayRemainingMinor = todayLimit.effectiveMinor - todayLimit.spentTodayMinor;
+  const todayOverMinor = todayRemainingMinor < 0 ? Math.abs(todayRemainingMinor) : 0;
+
   const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
   const petrolSummary = getPetrolSummary(petrolExpenses, cycle, today);
-  const pendingSplits = getPendingSplitItems(expenseSplits);
   const unpaidBillsCount = bills.filter((b) => !b.isPaid).length;
   const pendingWishlistCount = wishlistItems.filter((w) => !w.isPurchased).length;
+  const monthAddedMinor = moneyAdditions
+    .filter((a) => !a.isDeleted && a.receivedDate.startsWith(currentMonthKey))
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+
+  const todayBadge = (() => {
+    if (todayLimit.effectiveMinor <= 0) return { label: 'No limit set', cls: 'badge' };
+    if (todayOverMinor > 0) {
+      return { label: `Over ${formatMoney(todayOverMinor, sym)}`, cls: 'badge badge-bad' };
+    }
+    const usedPct = (todayLimit.spentTodayMinor / todayLimit.effectiveMinor) * 100;
+    if (usedPct >= 85) return { label: 'Near limit', cls: 'badge badge-warn' };
+    return { label: 'On track', cls: 'badge badge-good' };
+  })();
 
   const featureTiles: {
     id: string;
@@ -91,6 +123,16 @@ export function HomeScreen({
       title: 'Log Spend',
       caption: 'Add & history',
       onClick: () => onNavigate('spend'),
+    },
+    {
+      id: 'add-money',
+      icon: <PlusIcon size={18} />,
+      title: 'Add Money',
+      caption:
+        monthAddedMinor > 0
+          ? `+${formatMoney(monthAddedMinor, settings.currencySymbol)} this month`
+          : 'Lent back & received',
+      onClick: () => onNavigate('add-money'),
     },
     {
       id: 'bills',
@@ -120,13 +162,6 @@ export function HomeScreen({
       onClick: () => onNavigate('petrol'),
     },
     {
-      id: 'split',
-      icon: <SplitIcon size={18} />,
-      title: 'Google Split',
-      caption: pendingSplits.length > 0 ? `${pendingSplits.length} pending` : 'All settled',
-      onClick: () => onNavigate('split'),
-    },
-    {
       id: 'wishlist',
       icon: <ShoppingBagIcon size={18} />,
       title: 'Shopping Wishlist',
@@ -153,23 +188,70 @@ export function HomeScreen({
   ];
 
   return (
-    <section aria-label="Home shortcuts">
-      <div className="home-tiles-grid">
-        {featureTiles.map((tile) => (
-          <button
-            key={tile.id}
-            type="button"
-            className="home-tile"
-            onClick={tile.onClick}
-          >
-            <span className="home-tile-icon" aria-hidden="true">
-              {tile.icon}
-            </span>
-            <span className="home-tile-title">{tile.title}</span>
-            <span className="home-tile-caption">{tile.caption}</span>
-          </button>
-        ))}
-      </div>
-    </section>
+    <div className="stack-lg">
+      <section className="card card-hero" aria-label="Today's spending snapshot">
+        <div className="row" style={{ gap: 16 }}>
+          <div className="stack-tight">
+            <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <span className="kpi-label">Today&apos;s Spend Left</span>
+              <span className={todayBadge.cls}>{todayBadge.label}</span>
+            </div>
+            <div className="big-number">
+              {todayLimit.effectiveMinor > 0
+                ? formatMoney(Math.max(0, todayRemainingMinor), sym)
+                : '—'}
+            </div>
+            <p className="muted">
+              {todayLimit.effectiveMinor > 0 ? (
+                <>
+                  Spent {formatMoney(todayLimit.spentTodayMinor, sym)} of{' '}
+                  {formatMoney(todayLimit.effectiveMinor, sym)}
+                  {cycle ? ` · Cycle left ${formatMoney(cycleTotalLeft, sym)}` : ''}
+                </>
+              ) : (
+                'Set a payday plan or daily limit in Settings to unlock daily guidance.'
+              )}
+            </p>
+          </div>
+
+          <div className="btn-group">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onNavigate('spend')}
+            >
+              + Log Spend
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onNavigate('dashboard')}
+            >
+              Open Dashboard
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="Home shortcuts" className="stack">
+        <h2 className="h3">Quick Access</h2>
+        <div className="home-tiles-grid">
+          {featureTiles.map((tile) => (
+            <button
+              key={tile.id}
+              type="button"
+              className="home-tile"
+              onClick={tile.onClick}
+            >
+              <span className="home-tile-icon" aria-hidden="true">
+                {tile.icon}
+              </span>
+              <span className="home-tile-title">{tile.title}</span>
+              <span className="home-tile-caption">{tile.caption}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

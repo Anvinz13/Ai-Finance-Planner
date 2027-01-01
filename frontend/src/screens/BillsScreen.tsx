@@ -531,10 +531,10 @@ export function BillsScreen({
           </div>
 
           <div className="row" style={{ gap: 12 }}>
-            <div className="segmented-scroll" role="group" aria-label={isNeeds ? 'Filter needs view' : 'Filter bills view'}>
+            <div className="chip-scroll-row" role="group" aria-label={isNeeds ? 'Filter needs view' : 'Filter bills view'}>
               <button
                 type="button"
-                className={`segmented-btn ${billView === 'active' ? 'active' : ''}`}
+                className={`chip ${billView === 'active' ? 'selected' : ''}`}
                 aria-pressed={billView === 'active'}
                 onClick={() => setBillView('active')}
               >
@@ -542,7 +542,7 @@ export function BillsScreen({
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${billView === 'nextMonth' ? 'active' : ''}`}
+                className={`chip ${billView === 'nextMonth' ? 'selected' : ''}`}
                 aria-pressed={billView === 'nextMonth'}
                 onClick={() => setBillView('nextMonth')}
               >
@@ -550,7 +550,7 @@ export function BillsScreen({
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${billView === 'thisMonth' ? 'active' : ''}`}
+                className={`chip ${billView === 'thisMonth' ? 'selected' : ''}`}
                 aria-pressed={billView === 'thisMonth'}
                 onClick={() => setBillView('thisMonth')}
               >
@@ -558,7 +558,7 @@ export function BillsScreen({
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${billView === 'lastMonth' ? 'active' : ''}`}
+                className={`chip ${billView === 'lastMonth' ? 'selected' : ''}`}
                 aria-pressed={billView === 'lastMonth'}
                 onClick={() => setBillView('lastMonth')}
               >
@@ -566,7 +566,7 @@ export function BillsScreen({
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${billView === 'customMonth' ? 'active' : ''}`}
+                className={`chip ${billView === 'customMonth' ? 'selected' : ''}`}
                 aria-pressed={billView === 'customMonth'}
                 onClick={() => setBillView('customMonth')}
               >

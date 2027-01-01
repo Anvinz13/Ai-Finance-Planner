@@ -301,7 +301,7 @@ export function GoogleSplitScreen({
           <span className="badge badge-secondary">GPay / UPI Ready</span>
         </div>
 
-        <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        <div className="kpi-grid">
           <div className="subcard">
             <span className="kpi-label">Active Splits</span>
             <strong className="kpi-value tabular-nums">{overview.activeCount}</strong>
