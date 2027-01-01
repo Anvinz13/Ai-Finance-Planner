@@ -16,11 +16,12 @@ import {
   daysBetweenIso,
   formatMoney,
   getActivePaydayCycle,
-  getCycleBalanceSummary,
-  getEffectiveTodayLimit,
   getFoodBudgetStatus,
+  getMyBalanceSummary,
   getPetrolSummary,
+  parseMajorToMinor,
   todayIso,
+  type InitialBalanceConfig,
 } from '../domain/finance';
 import type {
   Bill,
@@ -52,9 +53,44 @@ interface BalanceCheckState {
   snoozedUntil: string | null;
 }
 
+const INITIAL_BALANCE_STORAGE_KEY = 'afp-initial-balance-v1';
 const BALANCE_CHECK_STORAGE_KEY = 'afp-balance-check-v1';
 const CHECK_INTERVAL_DAYS = 7;
 const SNOOZE_DAYS = 3;
+
+function loadInitialBalance(): InitialBalanceConfig | null {
+  try {
+    const raw = localStorage.getItem(INITIAL_BALANCE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<InitialBalanceConfig>;
+    if (
+      typeof parsed.amountMinor === 'number' &&
+      typeof parsed.setDate === 'string' &&
+      typeof parsed.setAtUtc === 'string'
+    ) {
+      return {
+        amountMinor: parsed.amountMinor,
+        setDate: parsed.setDate,
+        setAtUtc: parsed.setAtUtc,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveInitialBalance(config: InitialBalanceConfig | null): void {
+  try {
+    if (!config) {
+      localStorage.removeItem(INITIAL_BALANCE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(INITIAL_BALANCE_STORAGE_KEY, JSON.stringify(config));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function loadBalanceCheckState(): BalanceCheckState {
   try {
@@ -105,7 +141,6 @@ export function HomeScreen({
   spends,
   moneyAdditions,
   bills,
-  overrides,
   petrolExpenses,
   wishlistItems,
   vehicleCareRecords,
@@ -118,40 +153,63 @@ export function HomeScreen({
   const currentMonthKey = today.slice(0, 7);
   const cycle = getActivePaydayCycle(cycles);
   const activeSpends = spends.filter((s) => !s.isDeleted);
-  const todayLimit = getEffectiveTodayLimit(
-    today,
-    cycle,
-    activeSpends,
-    settings,
-    overrides,
-    moneyAdditions,
+
+  const [initialBalance, setInitialBalance] = useState<InitialBalanceConfig | null>(() =>
+    loadInitialBalance(),
   );
-  const balanceSummary = getCycleBalanceSummary(cycle, activeSpends, moneyAdditions);
-  const todayRemainingMinor = todayLimit.effectiveMinor - todayLimit.spentTodayMinor;
-  const todayOverMinor = todayRemainingMinor < 0 ? Math.abs(todayRemainingMinor) : 0;
+  const [initialInputText, setInitialInputText] = useState('');
+  const [initialInputError, setInitialInputError] = useState('');
 
   const [checkState, setCheckState] = useState<BalanceCheckState>(() => loadBalanceCheckState());
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
 
   useEffect(() => {
+    saveInitialBalance(initialBalance);
+  }, [initialBalance]);
+
+  useEffect(() => {
     saveBalanceCheckState(checkState);
   }, [checkState]);
 
-  const cycleSpendsCount = cycle
-    ? activeSpends.filter((s) => !s.isNoSpend && s.spendDate >= cycle.paydayDate).length
-    : 0;
+  const myBalance = getMyBalanceSummary(initialBalance, cycles, activeSpends, moneyAdditions, today);
+
+  const handleSetInitialBalance = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = initialInputText.trim();
+    if (!trimmed || !/[0-9]/.test(trimmed)) {
+      setInitialInputError('Enter your current balance.');
+      return;
+    }
+    const isNegative = trimmed.startsWith('-');
+    const absMinor = parseMajorToMinor(trimmed);
+    const amountMinor = isNegative ? -absMinor : absMinor;
+    const now = new Date().toISOString();
+    setInitialInputError('');
+    setInitialBalance({
+      amountMinor,
+      setDate: today,
+      setAtUtc: now,
+    });
+    setCheckState({
+      lastVerifiedDate: today,
+      lastVerifiedBalanceMinor: amountMinor,
+      snoozedUntil: null,
+    });
+    setInitialInputText('');
+    onShowToast(`My Balance set to ${formatMoney(amountMinor, sym)}`);
+  };
 
   const isCheckDue = (() => {
-    if (!cycle) return false;
+    if (!myBalance.isConfigured || !initialBalance) return false;
     if (checkState.snoozedUntil && today < checkState.snoozedUntil) return false;
     if (checkState.lastVerifiedDate) {
       return daysBetweenIso(checkState.lastVerifiedDate, today) >= CHECK_INTERVAL_DAYS;
     }
-    return cycleSpendsCount > 0 || daysBetweenIso(cycle.paydayDate, today) >= 2;
+    return daysBetweenIso(initialBalance.setDate, today) >= CHECK_INTERVAL_DAYS;
   })();
 
   const balanceStatusBadge = (() => {
-    if (!cycle) return { label: 'No plan', cls: 'badge' };
+    if (!myBalance.isConfigured) return { label: 'Setup needed', cls: 'badge badge-warn' };
     if (!checkState.lastVerifiedDate) return { label: 'Unverified', cls: 'badge badge-warn' };
     const daysAgo = daysBetweenIso(checkState.lastVerifiedDate, today);
     if (daysAgo <= 0) return { label: 'Verified today', cls: 'badge badge-good' };
@@ -184,16 +242,6 @@ export function HomeScreen({
   const monthAddedMinor = moneyAdditions
     .filter((a) => !a.isDeleted && a.receivedDate.startsWith(currentMonthKey))
     .reduce((sum, a) => sum + a.amountMinor, 0);
-
-  const todayBadge = (() => {
-    if (todayLimit.effectiveMinor <= 0) return { label: 'No limit set', cls: 'badge' };
-    if (todayOverMinor > 0) {
-      return { label: `Over ${formatMoney(todayOverMinor, sym)}`, cls: 'badge badge-bad' };
-    }
-    const usedPct = (todayLimit.spentTodayMinor / todayLimit.effectiveMinor) * 100;
-    if (usedPct >= 85) return { label: 'Near limit', cls: 'badge badge-warn' };
-    return { label: 'On track', cls: 'badge badge-good' };
-  })();
 
   const featureTiles: {
     id: string;
@@ -281,98 +329,95 @@ export function HomeScreen({
 
   return (
     <div className="stack-lg">
-      <section className="card card-hero" aria-label="My balance and today's spending snapshot">
-        <div className="home-hero-grid">
-          <div className="stack-tight">
-            <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
-              <span className="kpi-label">My Balance</span>
-              <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+      <section className="card card-hero" aria-label="My Balance">
+        {!myBalance.isConfigured ? (
+          <form className="stack" onSubmit={handleSetInitialBalance} noValidate>
+            <div className="stack-tight">
+              <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+                <span className="kpi-label">My Balance</span>
+                <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                Enter your current balance to start tracking. Your payday salary and any money you
+                add will automatically add to this balance, and spends will subtract from it.
+              </p>
             </div>
-            <div
-              className="big-number"
-              style={
-                cycle && balanceSummary.balanceLeftMinor < 0
-                  ? { color: 'var(--error)' }
-                  : undefined
-              }
-            >
-              {cycle ? formatMoney(balanceSummary.balanceLeftMinor, sym) : '—'}
-            </div>
-            <p className="muted">
-              {cycle ? (
-                <>
-                  Balance left · Needs {formatMoney(balanceSummary.needsLeftMinor, sym)} · Wants{' '}
-                  {formatMoney(balanceSummary.wantsLeftMinor, sym)}
-                </>
-              ) : (
-                'Start a Payday Plan to track your balance left.'
-              )}
-            </p>
-          </div>
 
-          <div className="stack-tight home-hero-secondary">
-            <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
-              <span className="kpi-label">Today&apos;s Spend Left</span>
-              <span className={todayBadge.cls}>{todayBadge.label}</span>
+            <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: '1 1 200px' }}>
+                <label htmlFor="initial-balance-input">
+                  Current Balance ({sym})
+                </label>
+                <input
+                  id="initial-balance-input"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="e.g. 5000"
+                  value={initialInputText}
+                  onChange={(e) => setInitialInputText(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary">
+                Set Balance
+              </button>
             </div>
-            <div className="big-number">
-              {todayLimit.effectiveMinor > 0
-                ? formatMoney(Math.max(0, todayRemainingMinor), sym)
-                : '—'}
-            </div>
-            <p className="muted">
-              {todayLimit.effectiveMinor > 0 ? (
-                <>
-                  Spent {formatMoney(todayLimit.spentTodayMinor, sym)} of{' '}
-                  {formatMoney(todayLimit.effectiveMinor, sym)}
-                </>
-              ) : (
-                'Set a payday plan or daily limit in Settings to unlock daily guidance.'
-              )}
-            </p>
-          </div>
-        </div>
 
-        <div className="btn-group">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onNavigate('spend')}
-          >
-            + Log Spend
-          </button>
-          {cycle ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setVerifyModalOpen(true)}
-            >
-              Verify Balance
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onNavigate('payday')}
-            >
-              Set Up Payday Plan
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onNavigate('dashboard')}
-          >
-            Open Dashboard
-          </button>
-        </div>
+            {initialInputError && (
+              <div className="banner banner-bad" role="alert">
+                {initialInputError}
+              </div>
+            )}
+          </form>
+        ) : (
+          <div className="stack">
+            <div className="stack-tight">
+              <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+                <span className="kpi-label">My Balance</span>
+                <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+              </div>
+              <div
+                className="big-number"
+                style={myBalance.balanceMinor < 0 ? { color: 'var(--error)' } : undefined}
+              >
+                {formatMoney(myBalance.balanceMinor, sym)}
+              </div>
+              <p className="muted">
+                Updates automatically with spends, added money, and payday salary on your pay date.
+              </p>
+            </div>
+
+            <div className="btn-group">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onNavigate('spend')}
+              >
+                + Log Spend
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onNavigate('add-money')}
+              >
+                + Add Money
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setVerifyModalOpen(true)}
+              >
+                Verify Balance
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
-      {isCheckDue && cycle && (
+      {isCheckDue && myBalance.isConfigured && (
         <section className="banner banner-info" aria-label="Periodic balance verification prompt">
           <span>
             Quick balance check: Does your actual balance match{' '}
-            <strong>{formatMoney(balanceSummary.balanceLeftMinor, sym)}</strong>?
+            <strong>{formatMoney(myBalance.balanceMinor, sym)}</strong>?
           </span>
           <div className="btn-group">
             <button
@@ -380,7 +425,7 @@ export function HomeScreen({
               className="btn btn-primary btn-sm"
               onClick={() =>
                 markVerified(
-                  balanceSummary.balanceLeftMinor,
+                  myBalance.balanceMinor,
                   'Balance verified — everything matches!',
                 )
               }
@@ -427,18 +472,18 @@ export function HomeScreen({
 
       <BalanceVerifyModal
         open={verifyModalOpen}
-        displayedBalanceMinor={balanceSummary.balanceLeftMinor}
+        displayedBalanceMinor={myBalance.balanceMinor}
         currencySymbol={sym}
         onConfirmMatch={() => {
           setVerifyModalOpen(false);
           markVerified(
-            balanceSummary.balanceLeftMinor,
+            myBalance.balanceMinor,
             'Balance verified — everything matches!',
           );
         }}
         onAdjustBalance={(diffMinor) => {
           setVerifyModalOpen(false);
-          const adjustedMinor = balanceSummary.balanceLeftMinor + diffMinor;
+          const adjustedMinor = myBalance.balanceMinor + diffMinor;
           markVerified(adjustedMinor);
           void onReconcileBalance({ diffMinor });
         }}

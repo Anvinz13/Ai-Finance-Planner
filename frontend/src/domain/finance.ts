@@ -185,6 +185,75 @@ export function getCycleBalanceSummary(
   };
 }
 
+export interface InitialBalanceConfig {
+  amountMinor: number;
+  setDate: string; // YYYY-MM-DD
+  setAtUtc: string; // ISO timestamp
+}
+
+export function getMyBalanceSummary(
+  initialBalance: InitialBalanceConfig | null,
+  cycles: PaydayCycle[],
+  spends: SpendEntry[],
+  moneyAdditions: MoneyAddition[],
+  today = todayIso(),
+): {
+  isConfigured: boolean;
+  balanceMinor: number;
+  salaryAddedMinor: number;
+  moneyAddedMinor: number;
+  spentMinor: number;
+} {
+  if (!initialBalance) {
+    return {
+      isConfigured: false,
+      balanceMinor: 0,
+      salaryAddedMinor: 0,
+      moneyAddedMinor: 0,
+      spentMinor: 0,
+    };
+  }
+
+  const salaryAddedMinor = cycles
+    .filter(
+      (c) =>
+        !c.isDeleted &&
+        c.paydayDate <= today &&
+        (c.paydayDate > initialBalance.setDate ||
+          (c.paydayDate === initialBalance.setDate && c.updatedAtUtc > initialBalance.setAtUtc)),
+    )
+    .reduce((sum, c) => sum + c.salaryMinor, 0);
+
+  const moneyAddedMinor = moneyAdditions
+    .filter(
+      (a) =>
+        !a.isDeleted &&
+        a.receivedDate <= today &&
+        (a.receivedDate > initialBalance.setDate ||
+          (a.receivedDate === initialBalance.setDate &&
+            a.createdAtUtc >= initialBalance.setAtUtc)),
+    )
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+
+  const spentMinor = spends
+    .filter(
+      (s) =>
+        !s.isDeleted &&
+        !s.isNoSpend &&
+        (s.spendDate > initialBalance.setDate ||
+          (s.spendDate === initialBalance.setDate && s.createdAtUtc >= initialBalance.setAtUtc)),
+    )
+    .reduce((sum, s) => sum + s.amountMinor, 0);
+
+  return {
+    isConfigured: true,
+    balanceMinor: initialBalance.amountMinor + salaryAddedMinor + moneyAddedMinor - spentMinor,
+    salaryAddedMinor,
+    moneyAddedMinor,
+    spentMinor,
+  };
+}
+
 export function getPlannedDailyLimit(
   dateIso: string,
   cycle: PaydayCycle | null,
