@@ -2192,6 +2192,32 @@ textarea.input {
   gap: 14px;
 }
 
+.home-hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.home-hero-secondary {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (min-width: 768px) {
+  .home-hero-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    align-items: start;
+  }
+
+  .home-hero-secondary {
+    padding-top: 0;
+    padding-left: 24px;
+    border-top: none;
+    border-left: 1px solid var(--border-subtle);
+  }
+}
+
 .home-tiles-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

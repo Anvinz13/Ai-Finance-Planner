@@ -166,6 +166,9 @@ const MORE_TILES: SpendPresetTile[] = [
   { id: 'more-other', label: 'Other', bucket: 'Wants', icon: 'tag' },
 ];
 
+const FOOD_MEAL_OPTIONS = ['Breakfast', 'Lunch', 'Dinner'] as const;
+type FoodMealOption = (typeof FOOD_MEAL_OPTIONS)[number];
+
 const CUSTOM_TILES_STORAGE_KEY = 'afp-custom-spend-tiles';
 
 function loadCustomTiles(): SpendPresetTile[] {
@@ -247,6 +250,7 @@ export function SpendLogScreen({
 
   const [amountText, setAmountText] = useState('');
   const [note, setNote] = useState('');
+  const [foodMeal, setFoodMeal] = useState<FoodMealOption | null>(null);
   const [petrolLitersText, setPetrolLitersText] = useState('');
   const [petrolOdoText, setPetrolOdoText] = useState('');
   const [error, setError] = useState('');
@@ -277,6 +281,7 @@ export function SpendLogScreen({
   const isPaydayBlocked =
     activeCycle !== null && !activeCycle.wizardCompleted && !activeCycle.wizardSkipped;
 
+  const isFood = selectedTile.label === 'Food';
   const isPetrol = selectedTile.label === 'Petrol';
   const sortedTemplates = [...spendTemplates].sort(
     (a, b) => b.usageCount - a.usageCount || a.name.localeCompare(b.name),
@@ -290,6 +295,9 @@ export function SpendLogScreen({
 
   const handleSelectTile = (tile: SpendPresetTile) => {
     setSelectedTile(tile);
+    if (tile.label !== 'Food') {
+      setFoodMeal(null);
+    }
     if (tile.defaultAmountMinor && tile.defaultAmountMinor > 0) {
       setAmountText((tile.defaultAmountMinor / 100).toFixed(2).replace(/\.00$/, ''));
     }
@@ -338,9 +346,18 @@ export function SpendLogScreen({
     }
   };
 
+  const buildSpendNote = (): string | null => {
+    const trimmedNote = note.trim();
+    if (isFood && foodMeal) {
+      return trimmedNote ? `${foodMeal} · ${trimmedNote}` : foodMeal;
+    }
+    return trimmedNote || null;
+  };
+
   const handleSaveNewTemplate = () => {
     const amountMinor = parseMajorToMinor(amountText);
-    const resolvedName = tplName.trim() || note.trim() || selectedTile.label;
+    const resolvedNote = buildSpendNote();
+    const resolvedName = tplName.trim() || resolvedNote || selectedTile.label;
     if (amountMinor <= 0) {
       setTplError('Enter an amount above 0 in the form first.');
       return;
@@ -351,7 +368,7 @@ export function SpendLogScreen({
       amountMinor,
       bucket: selectedTile.bucket,
       category: selectedTile.label,
-      note: note.trim() || null,
+      note: resolvedNote,
     });
     setTplName('');
     setShowTemplateForm(false);
@@ -387,13 +404,14 @@ export function SpendLogScreen({
       amountMinor,
       bucket: selectedTile.bucket,
       category: selectedTile.label,
-      note: note.trim() || null,
+      note: buildSpendNote(),
       spendDate: resolvedLogDate,
       petrolLiters: isPetrol && liters !== null ? Math.round(liters * 100) / 100 : null,
       petrolOdometerKm: isPetrol && odometerKm !== null ? Math.round(odometerKm * 10) / 10 : null,
     });
     setAmountText('');
     setNote('');
+    setFoodMeal(null);
     setPetrolLitersText('');
     setPetrolOdoText('');
     setDatePreset(logDatePreset);
@@ -442,7 +460,26 @@ export function SpendLogScreen({
               <h2 className="h3">Quick Spend Log</h2>
               <div className="muted">Tap a category or use a 1-tap template below</div>
             </div>
-            {isPetrol && (
+            {isFood && (
+            <div className="field">
+              <span className="field-label">Meal (optional)</span>
+              <div className="segmented" role="group" aria-label="Meal option">
+                {FOOD_MEAL_OPTIONS.map((meal) => (
+                  <button
+                    key={meal}
+                    type="button"
+                    className={`segmented-btn ${foodMeal === meal ? 'active' : ''}`}
+                    aria-pressed={foodMeal === meal}
+                    onClick={() => setFoodMeal((prev) => (prev === meal ? null : meal))}
+                  >
+                    {meal}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isPetrol && (
               <button type="button" className="btn" onClick={onOpenPetrolScreen}>
                 Full Petrol Tracker
               </button>
@@ -672,6 +709,25 @@ export function SpendLogScreen({
               />
             </div>
           </div>
+
+          {isFood && (
+            <div className="field">
+              <span className="field-label">Meal (optional)</span>
+              <div className="segmented" role="group" aria-label="Meal option">
+                {FOOD_MEAL_OPTIONS.map((meal) => (
+                  <button
+                    key={meal}
+                    type="button"
+                    className={`segmented-btn ${foodMeal === meal ? 'active' : ''}`}
+                    aria-pressed={foodMeal === meal}
+                    onClick={() => setFoodMeal((prev) => (prev === meal ? null : meal))}
+                  >
+                    {meal}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {isPetrol && (
             <div className="form-row-2">

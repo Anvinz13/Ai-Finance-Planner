@@ -131,6 +131,60 @@ export function getCycleRemainingNeedsAndWants(
   };
 }
 
+export function getCycleBalanceSummary(
+  cycle: PaydayCycle | null,
+  spends: SpendEntry[],
+  moneyAdditions: MoneyAddition[] = [],
+): {
+  balanceLeftMinor: number;
+  allocatedMinor: number;
+  spentMinor: number;
+  needsLeftMinor: number;
+  wantsLeftMinor: number;
+} {
+  if (!cycle) {
+    return {
+      balanceLeftMinor: 0,
+      allocatedMinor: 0,
+      spentMinor: 0,
+      needsLeftMinor: 0,
+      wantsLeftMinor: 0,
+    };
+  }
+
+  const cycleSpends = spends.filter((s) => !s.isDeleted && !s.isNoSpend && s.spendDate >= cycle.paydayDate);
+  const needsSpentMinor = cycleSpends
+    .filter((s) => s.bucket === 'Needs')
+    .reduce((sum, s) => sum + s.amountMinor, 0);
+  const wantsSpentMinor = cycleSpends
+    .filter((s) => s.bucket === 'Wants')
+    .reduce((sum, s) => sum + s.amountMinor, 0);
+
+  const cycleAdditions = moneyAdditions.filter(
+    (a) => !a.isDeleted && a.receivedDate >= cycle.paydayDate,
+  );
+  const needsAddedMinor = cycleAdditions
+    .filter((a) => a.bucket === 'Needs')
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+  const wantsAddedMinor = cycleAdditions
+    .filter((a) => a.bucket === 'Wants')
+    .reduce((sum, a) => sum + a.amountMinor, 0);
+
+  const needsLeftMinor = cycle.needsAmountMinor + needsAddedMinor - needsSpentMinor;
+  const wantsLeftMinor = cycle.wantsAmountMinor + wantsAddedMinor - wantsSpentMinor;
+  const allocatedMinor =
+    cycle.needsAmountMinor + cycle.wantsAmountMinor + needsAddedMinor + wantsAddedMinor;
+  const spentMinor = needsSpentMinor + wantsSpentMinor;
+
+  return {
+    balanceLeftMinor: needsLeftMinor + wantsLeftMinor,
+    allocatedMinor,
+    spentMinor,
+    needsLeftMinor,
+    wantsLeftMinor,
+  };
+}
+
 export function getPlannedDailyLimit(
   dateIso: string,
   cycle: PaydayCycle | null,

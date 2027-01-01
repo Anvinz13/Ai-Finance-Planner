@@ -31,12 +31,6 @@ const SOURCE_OPTIONS: MoneyAdditionSource[] = [
   'Other',
 ];
 
-const BUCKET_OPTIONS: { value: MoneyAdditionBucket; label: string }[] = [
-  { value: 'Wants', label: 'Wants' },
-  { value: 'Needs', label: 'Needs' },
-  { value: 'Savings', label: 'Savings' },
-];
-
 export function AddMoneyScreen({
   settings,
   activeCycle,
@@ -47,7 +41,6 @@ export function AddMoneyScreen({
   const [amountText, setAmountText] = useState('');
   const [source, setSource] = useState<string>('Lent Returned');
   const [fromPerson, setFromPerson] = useState('');
-  const [bucket, setBucket] = useState<MoneyAdditionBucket>('Wants');
   const [receivedDate, setReceivedDate] = useState(todayIso());
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -90,7 +83,7 @@ export function AddMoneyScreen({
       amountMinor,
       source: source.trim() || 'Lent Returned',
       fromPerson: fromPerson.trim() || null,
-      bucket,
+      bucket: 'Wants',
       receivedDate: receivedDate || todayIso(),
       note: note.trim() || null,
     });
@@ -176,26 +169,6 @@ export function AddMoneyScreen({
           </div>
 
           <div className="field">
-            <span className="field-label">Add to budget bucket</span>
-            <div className="segmented" role="group" aria-label="Budget bucket">
-              {BUCKET_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`segmented-btn ${bucket === opt.value ? 'active' : ''}`}
-                  aria-pressed={bucket === opt.value}
-                  onClick={() => setBucket(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="caption">
-              Needs or Wants increases that bucket&apos;s remaining balance for this cycle.
-            </div>
-          </div>
-
-          <div className="field">
             <label htmlFor="add-money-date" className="field-label">
               Date received
             </label>
@@ -263,7 +236,6 @@ export function AddMoneyScreen({
                         +{formatMoney(item.amountMinor, settings.currencySymbol)}
                       </strong>
                       <span className="badge">{item.source}</span>
-                      <span className="badge badge-good">{item.bucket}</span>
                     </div>
                     <div className="caption" style={{ marginTop: 4 }}>
                       {formatDate(item.receivedDate, settings.dateFormat)}

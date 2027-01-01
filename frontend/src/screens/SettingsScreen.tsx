@@ -3,6 +3,7 @@ import type { ThemeMode } from '../App';
 import { MonitorIcon, MoonIcon, SunIcon } from '../components/Icons';
 import {
   getExistingPhonePushSubscription,
+  getPushEnvironmentStatus,
   isIosDevice,
   isMobileDevice,
   isStandalonePwa,
@@ -52,6 +53,7 @@ export function SettingsScreen({
   const [limitsFeedback, setLimitsFeedback] = useState('');
 
   const isMobile = isMobileDevice();
+  const pushEnv = getPushEnvironmentStatus();
   const [pushEnabled, setPushEnabled] = useState(false);
   const [daysBeforeDue, setDaysBeforeDue] = useState<number>(() => {
     const saved = localStorage.getItem('afp-push-days-before');
@@ -354,7 +356,13 @@ export function SettingsScreen({
           </div>
         ) : (
           <div className="stack-tight">
-            {isIosDevice() && !isStandalonePwa() && (
+            {!pushEnv.supported && pushEnv.message && (
+              <div className="banner banner-warn" role="status">
+                {pushEnv.message}
+              </div>
+            )}
+
+            {pushEnv.supported && isIosDevice() && !isStandalonePwa() && (
               <div className="banner" role="status">
                 On iPhone, tap <strong>Share → Add to Home Screen</strong> first, then open the
                 installed app to turn on push notifications.
@@ -392,7 +400,7 @@ export function SettingsScreen({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={pushBusy}
+                disabled={pushBusy || !pushEnv.supported}
                 onClick={handleEnablePush}
               >
                 {pushEnabled ? 'Update Phone Alert Settings' : 'Enable Phone Notifications'}

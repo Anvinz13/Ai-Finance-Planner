@@ -1359,6 +1359,28 @@ export function App() {
     void runSync();
   };
 
+  const handleReconcileBalance = async (input: { diffMinor: number }) => {
+    const today = todayIso();
+    if (input.diffMinor < 0) {
+      await handleAddSpend({
+        amountMinor: Math.abs(input.diffMinor),
+        bucket: 'Wants',
+        category: 'Balance Adjustment',
+        note: 'Reconciled from balance verification',
+        spendDate: today,
+      });
+    } else if (input.diffMinor > 0) {
+      await handleAddMoney({
+        amountMinor: input.diffMinor,
+        source: 'Balance Adjustment',
+        fromPerson: null,
+        bucket: 'Wants',
+        receivedDate: today,
+        note: 'Reconciled from balance verification',
+      });
+    }
+  };
+
   const handleDeleteMoney = async (id: string) => {
     const target = moneyAdditions.find((a) => a.id === id);
     if (!target) return;
@@ -1702,6 +1724,8 @@ export function App() {
             wishlistItems={wishlistItems}
             vehicleCareRecords={vehicleCareRecords}
             onNavigate={(target) => setScreen(target)}
+            onReconcileBalance={handleReconcileBalance}
+            onShowToast={showToast}
           />
         )}
 

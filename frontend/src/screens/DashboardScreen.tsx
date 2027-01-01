@@ -83,6 +83,7 @@ export function DashboardScreen({
   const [sectionTab, setSectionTab] = useState<DashboardSectionTab>(initialTab);
   const [trendView, setTrendView] = useState<'chart' | 'table'>('chart');
   const [focusedDayIdx, setFocusedDayIdx] = useState<number | null>(null);
+  const [balancePeriod, setBalancePeriod] = useState<'day' | 'month'>('day');
 
   useEffect(() => {
     setSectionTab(initialTab);
@@ -170,16 +171,22 @@ export function DashboardScreen({
     ...last7Days.map((d) => d.totalMinor),
   );
 
-  const recentSpends = useMemo(
+  const monthPrefix = today.slice(0, 7);
+  const monthSpentMinor = useMemo(
     () =>
-      [...activeSpends]
-        .filter((s) => !s.isNoSpend)
-        .sort((a, b) => {
-          const dateCmp = b.spendDate.localeCompare(a.spendDate);
-          return dateCmp !== 0 ? dateCmp : b.createdAtUtc.localeCompare(a.createdAtUtc);
-        })
-        .slice(0, 5),
-    [activeSpends],
+      activeSpends
+        .filter((s) => !s.isNoSpend && s.spendDate.startsWith(monthPrefix))
+        .reduce((sum, s) => sum + s.amountMinor, 0),
+    [activeSpends, monthPrefix],
+  );
+
+  const monthLabel = useMemo(
+    () =>
+      new Date(`${today}T00:00:00`).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      }),
+    [today],
   );
 
   const activeDay =
@@ -709,63 +716,110 @@ export function DashboardScreen({
             )}
           </section>
 
-          <section className="card" aria-label="Recent spending">
-            <div className="row-nowrap">
-              <h2 className="h3">Recent Spends</h2>
-              <div className="btn-group" style={{ gap: 6 }}>
+          <section className="card" aria-label="Total balance summary">
+            <div className="row" style={{ gap: 12 }}>
+              <h2 className="h3">Total Balance</h2>
+              <div className="segmented" role="group" aria-label="Balance period">
                 <button
                   type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => onNavigate('spend')}
+                  className={`segmented-btn ${balancePeriod === 'day' ? 'active' : ''}`}
+                  aria-pressed={balancePeriod === 'day'}
+                  onClick={() => setBalancePeriod('day')}
                 >
-                  + Log Spend
+                  Today
                 </button>
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  onClick={() => onNavigate('spend')}
+                  className={`segmented-btn ${balancePeriod === 'month' ? 'active' : ''}`}
+                  aria-pressed={balancePeriod === 'month'}
+                  onClick={() => setBalancePeriod('month')}
                 >
-                  View all
+                  Month
                 </button>
               </div>
             </div>
 
-            {recentSpends.length === 0 ? (
-              <div className="empty-state">
-                <p>No expenses logged yet.</p>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => onNavigate('spend')}
-                >
-                  + Log Spend
-                </button>
+            {balancePeriod === 'day' ? (
+              <div className="stack-tight">
+                <div className="subcard">
+                  <div className="row-nowrap">
+                    <span className="muted">
+                      Today · {formatDate(today, settings.dateFormat)}
+                    </span>
+                    <span className={todayStatusBadge.cls}>{todayStatusBadge.label}</span>
+                  </div>
+                  <div className="kpi-value">
+                    {todayLimit.effectiveMinor > 0
+                      ? todayRemainingMinor >= 0
+                        ? formatMoney(todayRemainingMinor, sym)
+                        : `-${formatMoney(todayOverMinor, sym)}`
+                      : '—'}
+                  </div>
+                  <span className="muted">
+                    {todayLimit.effectiveMinor > 0
+                      ? 'Remaining balance for today'
+                      : 'Set a payday plan or daily limit in Settings'}
+                  </span>
+                </div>
+
+                <div className="list-item">
+                  <div className="list-item-main">
+                    <strong>Daily Limit</strong>
+                  </div>
+                  <strong className="tabular-nums">
+                    {todayLimit.effectiveMinor > 0
+                      ? formatMoney(todayLimit.effectiveMinor, sym)
+                      : '—'}
+                  </strong>
+                </div>
+
+                <div className="list-item">
+                  <div className="list-item-main">
+                    <strong>Spent Today</strong>
+                  </div>
+                  <strong className="tabular-nums">
+                    {formatMoney(todayLimit.spentTodayMinor, sym)}
+                  </strong>
+                </div>
               </div>
             ) : (
               <div className="stack-tight">
-                {recentSpends.map((entry) => (
-                  <div key={entry.id} className="list-item">
-                    <div className="list-item-main">
-                      <strong>{entry.category}</strong>
-                      <span className="muted">
-                        {formatDate(entry.spendDate, settings.dateFormat)}
-                        {entry.note ? ` · ${entry.note}` : ''}
-                      </span>
-                    </div>
-                    <div className="list-item-actions">
-                      <span
-                        className={
-                          entry.bucket === 'Needs' ? 'badge badge-secondary' : 'badge badge-accent'
-                        }
-                      >
-                        {entry.bucket}
-                      </span>
-                      <strong className="tabular-nums">
-                        {formatMoney(entry.amountMinor, sym)}
-                      </strong>
-                    </div>
+                <div className="subcard">
+                  <div className="row-nowrap">
+                    <span className="muted">{monthLabel}</span>
+                    <span className="badge badge-secondary">
+                      {cycle ? `${cycleLeftPct}% left` : 'No cycle'}
+                    </span>
                   </div>
-                ))}
+                  <div className="kpi-value">
+                    {cycle
+                      ? cycleTotalLeft >= 0
+                        ? formatMoney(cycleTotalLeft, sym)
+                        : `-${formatMoney(Math.abs(cycleTotalLeft), sym)}`
+                      : '—'}
+                  </div>
+                  <span className="muted">
+                    {cycle
+                      ? 'Remaining balance for this cycle'
+                      : 'Start a Payday Plan to track monthly balance'}
+                  </span>
+                </div>
+
+                <div className="list-item">
+                  <div className="list-item-main">
+                    <strong>Cycle Budget (Needs + Wants)</strong>
+                  </div>
+                  <strong className="tabular-nums">
+                    {cycle ? formatMoney(cycleTotalAllocated, sym) : '—'}
+                  </strong>
+                </div>
+
+                <div className="list-item">
+                  <div className="list-item-main">
+                    <strong>Spent This Month</strong>
+                  </div>
+                  <strong className="tabular-nums">{formatMoney(monthSpentMinor, sym)}</strong>
+                </div>
               </div>
             )}
           </section>

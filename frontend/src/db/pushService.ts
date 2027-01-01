@@ -1,4 +1,16 @@
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5288';
+import { Capacitor } from '@capacitor/core';
+
+function getApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured) return configured;
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname } = window.location;
+    if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return protocol === 'https:' ? '' : `http://${hostname}:5288`;
+    }
+  }
+  return 'http://localhost:5288';
+}
 
 export function isMobileDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -24,13 +36,96 @@ export function isStandalonePwa(): boolean {
   );
 }
 
+export function isNativeMobileApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 export function isWebPushSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
+    window.isSecureContext &&
     'serviceWorker' in navigator &&
     'PushManager' in window &&
     'Notification' in window
   );
+}
+
+export interface PushEnvironmentStatus {
+  supported: boolean;
+  reason:
+    | 'ok'
+    | 'desktop'
+    | 'native-app'
+    | 'insecure-context'
+    | 'ios-not-installed'
+    | 'unsupported-browser';
+  message?: string;
+}
+
+export function getPushEnvironmentStatus(): PushEnvironmentStatus {
+  if (!isMobileDevice()) {
+    return {
+      supported: false,
+      reason: 'desktop',
+      message: 'Push notifications are configured for phone only, not desktop web.',
+    };
+  }
+
+  if (isNativeMobileApp()) {
+    return {
+      supported: false,
+      reason: 'native-app',
+      message:
+        'Web Push is not supported inside the Android app WebView. To receive push notifications on mobile, open the HTTPS web app in Chrome (or add native Capacitor Local/Push Notifications).',
+    };
+  }
+
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return {
+      supported: false,
+      reason: 'insecure-context',
+      message:
+        'Web Push cannot work over a plain HTTP web server (like http://192.168.x.x). Serve the app over HTTPS (or localhost via USB adb reverse) to enable mobile push notifications.',
+    };
+  }
+
+  if (!isWebPushSupported()) {
+    if (isIosDevice() && !isStandalonePwa()) {
+      return {
+        supported: false,
+        reason: 'ios-not-installed',
+        message:
+          'On iPhone, tap Share → Add to Home Screen first, then open the installed app to enable notifications.',
+      };
+    }
+    return {
+      supported: false,
+      reason: 'unsupported-browser',
+      message: 'Push notifications are not supported in this mobile browser.',
+    };
+  }
+
+  return { supported: true, reason: 'ok' };
+}
+
+async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (!existing) {
+    await navigator.serviceWorker.register('/sw.js');
+  }
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) =>
+      window.setTimeout(
+        () => reject(new Error('Service worker did not become ready in time.')),
+        4000,
+      ),
+    ),
+  ]);
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -64,28 +159,23 @@ function detectDeviceLabel(): string {
 
 export async function getExistingPhonePushSubscription(): Promise<PushSubscription | null> {
   if (!isWebPushSupported()) return null;
-  const reg = await navigator.serviceWorker.ready;
-  return reg.pushManager.getSubscription();
+  try {
+    const reg = await getServiceWorkerRegistration();
+    return reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
 }
 
 export async function subscribePhonePush(
   daysBeforeDue: number,
 ): Promise<{ ok: boolean; message: string }> {
-  if (!isMobileDevice()) {
+  const env = getPushEnvironmentStatus();
+  if (!env.supported) {
     return {
       ok: false,
-      message: 'Push notifications are configured for phone only, not desktop web.',
+      message: env.message ?? 'Push notifications are not supported on this device.',
     };
-  }
-
-  if (!isWebPushSupported()) {
-    if (isIosDevice() && !isStandalonePwa()) {
-      return {
-        ok: false,
-        message: 'On iPhone, tap Share → Add to Home Screen first, then open the installed app to enable notifications.',
-      };
-    }
-    return { ok: false, message: 'Push notifications are not supported in this mobile browser.' };
   }
 
   const permission = await Notification.requestPermission();
@@ -93,13 +183,14 @@ export async function subscribePhonePush(
     return { ok: false, message: 'Notification permission was denied.' };
   }
 
-  const keyRes = await fetch(`${API_BASE}/api/push/vapid-public-key`);
+  const apiBase = getApiBase();
+  const keyRes = await fetch(`${apiBase}/api/push/vapid-public-key`);
   if (!keyRes.ok) {
     return { ok: false, message: 'Could not reach server to fetch push configuration.' };
   }
   const { publicKey } = (await keyRes.json()) as { publicKey: string };
 
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await getServiceWorkerRegistration();
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
     sub = await reg.pushManager.subscribe({
@@ -111,7 +202,7 @@ export async function subscribePhonePush(
   const p256dh = arrayBufferToBase64(sub.getKey('p256dh'));
   const auth = arrayBufferToBase64(sub.getKey('auth'));
 
-  const res = await fetch(`${API_BASE}/api/push/subscribe`, {
+  const res = await fetch(`${apiBase}/api/push/subscribe`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -137,7 +228,7 @@ export async function subscribePhonePush(
 export async function unsubscribePhonePush(): Promise<{ ok: boolean; message: string }> {
   const sub = await getExistingPhonePushSubscription();
   if (sub) {
-    await fetch(`${API_BASE}/api/push/unsubscribe`, {
+    await fetch(`${getApiBase()}/api/push/unsubscribe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ endpoint: sub.endpoint }),
@@ -153,7 +244,7 @@ export async function sendTestPhonePush(): Promise<{ ok: boolean; message: strin
     return { ok: false, message: 'Enable phone notifications first.' };
   }
 
-  const res = await fetch(`${API_BASE}/api/push/test`, {
+  const res = await fetch(`${getApiBase()}/api/push/test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ endpoint: sub.endpoint }),

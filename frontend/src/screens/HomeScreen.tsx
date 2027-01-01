@@ -1,4 +1,5 @@
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { BalanceVerifyModal } from '../components/BalanceVerifyModal';
 import {
   BillsIcon,
   DailySpendIcon,
@@ -11,9 +12,11 @@ import {
   WrenchIcon,
 } from '../components/Icons';
 import {
+  addDaysIso,
+  daysBetweenIso,
   formatMoney,
   getActivePaydayCycle,
-  getCycleRemainingNeedsAndWants,
+  getCycleBalanceSummary,
   getEffectiveTodayLimit,
   getFoodBudgetStatus,
   getPetrolSummary,
@@ -40,7 +43,46 @@ type HomeNavTarget =
   | 'bills'
   | 'wishlist'
   | 'vehicle-care'
-  | 'settings';
+  | 'settings'
+  | 'payday';
+
+interface BalanceCheckState {
+  lastVerifiedDate: string | null;
+  lastVerifiedBalanceMinor: number | null;
+  snoozedUntil: string | null;
+}
+
+const BALANCE_CHECK_STORAGE_KEY = 'afp-balance-check-v1';
+const CHECK_INTERVAL_DAYS = 7;
+const SNOOZE_DAYS = 3;
+
+function loadBalanceCheckState(): BalanceCheckState {
+  try {
+    const raw = localStorage.getItem(BALANCE_CHECK_STORAGE_KEY);
+    if (!raw) {
+      return { lastVerifiedDate: null, lastVerifiedBalanceMinor: null, snoozedUntil: null };
+    }
+    const parsed = JSON.parse(raw) as Partial<BalanceCheckState>;
+    return {
+      lastVerifiedDate: typeof parsed.lastVerifiedDate === 'string' ? parsed.lastVerifiedDate : null,
+      lastVerifiedBalanceMinor:
+        typeof parsed.lastVerifiedBalanceMinor === 'number'
+          ? parsed.lastVerifiedBalanceMinor
+          : null,
+      snoozedUntil: typeof parsed.snoozedUntil === 'string' ? parsed.snoozedUntil : null,
+    };
+  } catch {
+    return { lastVerifiedDate: null, lastVerifiedBalanceMinor: null, snoozedUntil: null };
+  }
+}
+
+function saveBalanceCheckState(state: BalanceCheckState): void {
+  try {
+    localStorage.setItem(BALANCE_CHECK_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface Props {
   settings: UserSettings;
@@ -53,6 +95,8 @@ interface Props {
   wishlistItems: WishlistItem[];
   vehicleCareRecords: VehicleCareRecord[];
   onNavigate: (target: HomeNavTarget) => void;
+  onReconcileBalance: (input: { diffMinor: number }) => Promise<void>;
+  onShowToast: (message: string) => void;
 }
 
 export function HomeScreen({
@@ -66,6 +110,8 @@ export function HomeScreen({
   wishlistItems,
   vehicleCareRecords,
   onNavigate,
+  onReconcileBalance,
+  onShowToast,
 }: Props) {
   const today = todayIso();
   const sym = settings.currencySymbol;
@@ -80,10 +126,56 @@ export function HomeScreen({
     overrides,
     moneyAdditions,
   );
-  const cycleRemaining = getCycleRemainingNeedsAndWants(cycle, activeSpends, moneyAdditions);
-  const cycleTotalLeft = cycleRemaining.needsLeftMinor + cycleRemaining.wantsLeftMinor;
+  const balanceSummary = getCycleBalanceSummary(cycle, activeSpends, moneyAdditions);
   const todayRemainingMinor = todayLimit.effectiveMinor - todayLimit.spentTodayMinor;
   const todayOverMinor = todayRemainingMinor < 0 ? Math.abs(todayRemainingMinor) : 0;
+
+  const [checkState, setCheckState] = useState<BalanceCheckState>(() => loadBalanceCheckState());
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+
+  useEffect(() => {
+    saveBalanceCheckState(checkState);
+  }, [checkState]);
+
+  const cycleSpendsCount = cycle
+    ? activeSpends.filter((s) => !s.isNoSpend && s.spendDate >= cycle.paydayDate).length
+    : 0;
+
+  const isCheckDue = (() => {
+    if (!cycle) return false;
+    if (checkState.snoozedUntil && today < checkState.snoozedUntil) return false;
+    if (checkState.lastVerifiedDate) {
+      return daysBetweenIso(checkState.lastVerifiedDate, today) >= CHECK_INTERVAL_DAYS;
+    }
+    return cycleSpendsCount > 0 || daysBetweenIso(cycle.paydayDate, today) >= 2;
+  })();
+
+  const balanceStatusBadge = (() => {
+    if (!cycle) return { label: 'No plan', cls: 'badge' };
+    if (!checkState.lastVerifiedDate) return { label: 'Unverified', cls: 'badge badge-warn' };
+    const daysAgo = daysBetweenIso(checkState.lastVerifiedDate, today);
+    if (daysAgo <= 0) return { label: 'Verified today', cls: 'badge badge-good' };
+    if (daysAgo < CHECK_INTERVAL_DAYS) {
+      return { label: `Verified ${daysAgo}d ago`, cls: 'badge badge-good' };
+    }
+    return { label: 'Check due', cls: 'badge badge-warn' };
+  })();
+
+  const markVerified = (verifiedBalanceMinor: number, toastText?: string) => {
+    setCheckState({
+      lastVerifiedDate: today,
+      lastVerifiedBalanceMinor: verifiedBalanceMinor,
+      snoozedUntil: null,
+    });
+    if (toastText) onShowToast(toastText);
+  };
+
+  const handleSnoozeCheck = () => {
+    setCheckState((prev) => ({
+      ...prev,
+      snoozedUntil: addDaysIso(today, SNOOZE_DAYS),
+    }));
+  };
 
   const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
   const petrolSummary = getPetrolSummary(petrolExpenses, cycle, today);
@@ -189,9 +281,36 @@ export function HomeScreen({
 
   return (
     <div className="stack-lg">
-      <section className="card card-hero" aria-label="Today's spending snapshot">
-        <div className="row" style={{ gap: 16 }}>
+      <section className="card card-hero" aria-label="My balance and today's spending snapshot">
+        <div className="home-hero-grid">
           <div className="stack-tight">
+            <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+              <span className="kpi-label">My Balance</span>
+              <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+            </div>
+            <div
+              className="big-number"
+              style={
+                cycle && balanceSummary.balanceLeftMinor < 0
+                  ? { color: 'var(--error)' }
+                  : undefined
+              }
+            >
+              {cycle ? formatMoney(balanceSummary.balanceLeftMinor, sym) : '—'}
+            </div>
+            <p className="muted">
+              {cycle ? (
+                <>
+                  Balance left · Needs {formatMoney(balanceSummary.needsLeftMinor, sym)} · Wants{' '}
+                  {formatMoney(balanceSummary.wantsLeftMinor, sym)}
+                </>
+              ) : (
+                'Start a Payday Plan to track your balance left.'
+              )}
+            </p>
+          </div>
+
+          <div className="stack-tight home-hero-secondary">
             <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
               <span className="kpi-label">Today&apos;s Spend Left</span>
               <span className={todayBadge.cls}>{todayBadge.label}</span>
@@ -206,32 +325,85 @@ export function HomeScreen({
                 <>
                   Spent {formatMoney(todayLimit.spentTodayMinor, sym)} of{' '}
                   {formatMoney(todayLimit.effectiveMinor, sym)}
-                  {cycle ? ` · Cycle left ${formatMoney(cycleTotalLeft, sym)}` : ''}
                 </>
               ) : (
                 'Set a payday plan or daily limit in Settings to unlock daily guidance.'
               )}
             </p>
           </div>
+        </div>
 
-          <div className="btn-group">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onNavigate('spend')}
-            >
-              + Log Spend
-            </button>
+        <div className="btn-group">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onNavigate('spend')}
+          >
+            + Log Spend
+          </button>
+          {cycle ? (
             <button
               type="button"
               className="btn"
-              onClick={() => onNavigate('dashboard')}
+              onClick={() => setVerifyModalOpen(true)}
             >
-              Open Dashboard
+              Verify Balance
             </button>
-          </div>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onNavigate('payday')}
+            >
+              Set Up Payday Plan
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onNavigate('dashboard')}
+          >
+            Open Dashboard
+          </button>
         </div>
       </section>
+
+      {isCheckDue && cycle && (
+        <section className="banner banner-info" aria-label="Periodic balance verification prompt">
+          <span>
+            Quick balance check: Does your actual balance match{' '}
+            <strong>{formatMoney(balanceSummary.balanceLeftMinor, sym)}</strong>?
+          </span>
+          <div className="btn-group">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() =>
+                markVerified(
+                  balanceSummary.balanceLeftMinor,
+                  'Balance verified — everything matches!',
+                )
+              }
+            >
+              Yes, matches
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setVerifyModalOpen(true)}
+            >
+              Check / Discrepancy
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={handleSnoozeCheck}
+            >
+              Later
+            </button>
+          </div>
+        </section>
+      )}
 
       <section aria-label="Home shortcuts" className="stack">
         <h2 className="h3">Quick Access</h2>
@@ -252,6 +424,34 @@ export function HomeScreen({
           ))}
         </div>
       </section>
+
+      <BalanceVerifyModal
+        open={verifyModalOpen}
+        displayedBalanceMinor={balanceSummary.balanceLeftMinor}
+        currencySymbol={sym}
+        onConfirmMatch={() => {
+          setVerifyModalOpen(false);
+          markVerified(
+            balanceSummary.balanceLeftMinor,
+            'Balance verified — everything matches!',
+          );
+        }}
+        onAdjustBalance={(diffMinor) => {
+          setVerifyModalOpen(false);
+          const adjustedMinor = balanceSummary.balanceLeftMinor + diffMinor;
+          markVerified(adjustedMinor);
+          void onReconcileBalance({ diffMinor });
+        }}
+        onVerifyWithoutAdjust={(actualMinor) => {
+          setVerifyModalOpen(false);
+          markVerified(actualMinor, 'Balance check recorded');
+        }}
+        onGoToManualEntry={(kind) => {
+          setVerifyModalOpen(false);
+          onNavigate(kind);
+        }}
+        onClose={() => setVerifyModalOpen(false)}
+      />
     </div>
   );
 }
