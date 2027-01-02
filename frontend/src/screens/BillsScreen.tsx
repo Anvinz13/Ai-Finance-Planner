@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { CheckIcon, TrashIcon } from '../components/Icons';
+import { SegmentedPills } from '../components/ui';
 import {
   daysBetweenIso,
   formatBillRepeat,
@@ -98,6 +100,7 @@ export function BillsScreen({
   const [customEvery, setCustomEvery] = useState('28');
   const [customUnit, setCustomUnit] = useState<'days' | 'weeks' | 'months' | 'years'>('days');
   const [showScheduled, setShowScheduled] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<'cards' | 'category' | 'table'>('cards');
   const [billView, setBillView] = useState<
     'active' | 'nextMonth' | 'thisMonth' | 'lastMonth' | 'customMonth'
   >('active');
@@ -574,6 +577,19 @@ export function BillsScreen({
               </button>
             </div>
 
+            {billView === 'active' && activeBills.length > 0 && (
+              <SegmentedPills
+                ariaLabel="Layout view"
+                value={layoutMode}
+                onChange={setLayoutMode}
+                options={[
+                  { value: 'cards', label: 'Cards' },
+                  { value: 'category', label: 'By Category' },
+                  { value: 'table', label: 'Table' },
+                ]}
+              />
+            )}
+
             {billView === 'customMonth' && (
               <div className="field" style={{ flex: '0 1 180px' }}>
                 <label htmlFor="bills-paid-month" className="skip-link">
@@ -694,78 +710,242 @@ export function BillsScreen({
                     : 'No active bills. Add recurring rent, EMI, or utility bills using the Add form.'}
               </p>
             </div>
-          ) : (
-            <div className="stack-tight">
-              {activeBills.map((b) => {
-                const daysLeft = daysBetweenIso(today, b.dueDate);
-                const itemMonth = b.dueDate.slice(0, 7);
-                const statusBadge = isNeeds ? (
-                  itemMonth < thisMonthKey ? (
-                    <span className="badge badge-bad">Pending</span>
-                  ) : itemMonth === thisMonthKey ? (
-                    <span className="badge badge-warn">This Month</span>
-                  ) : (
-                    <span className="badge">Upcoming</span>
-                  )
-                ) : daysLeft < 0 ? (
-                  <span className="badge badge-bad">Overdue by {Math.abs(daysLeft)}d</span>
-                ) : daysLeft === 0 ? (
-                  <span className="badge badge-bad">Due today</span>
-                ) : daysLeft <= 3 ? (
-                  <span className="badge badge-warn">Due in {daysLeft}d</span>
+          ) : layoutMode === 'table' ? (
+            <div className="table-frame">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{isNeeds ? 'Need' : 'Bill'}</th>
+                    <th>Category</th>
+                    <th>{isNeeds ? 'Month' : 'Due'}</th>
+                    <th>Status</th>
+                    <th className="num-col">Amount</th>
+                    <th className="num-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeBills.map((b) => {
+                    const daysLeft = daysBetweenIso(today, b.dueDate);
+                    const itemMonth = b.dueDate.slice(0, 7);
+                    const statusBadge = isNeeds ? (
+                      itemMonth < thisMonthKey ? (
+                        <span className="badge badge-bad">Pending</span>
+                      ) : itemMonth === thisMonthKey ? (
+                        <span className="badge badge-warn">This Month</span>
+                      ) : (
+                        <span className="badge">Upcoming</span>
+                      )
+                    ) : daysLeft < 0 ? (
+                      <span className="badge badge-bad">Overdue {Math.abs(daysLeft)}d</span>
+                    ) : daysLeft === 0 ? (
+                      <span className="badge badge-bad">Today</span>
+                    ) : daysLeft <= 3 ? (
+                      <span className="badge badge-warn">In {daysLeft}d</span>
+                    ) : (
+                      <span className="badge">Upcoming</span>
+                    );
+                    return (
+                      <tr key={b.id}>
+                        <td>
+                          <strong>{b.name}</strong>
+                          <div className="caption">{formatBillRepeat(b.repeat)}</div>
+                        </td>
+                        <td><span className="badge">{b.category}</span></td>
+                        <td className="tabular-nums">
+                          {isNeeds ? formatMonthLabel(b.dueDate) : formatDate(b.dueDate, settings.dateFormat)}
+                        </td>
+                        <td>{statusBadge}</td>
+                        <td className="num-col">
+                          <strong>{formatMoney(b.amountMinor, settings.currencySymbol)}</strong>
+                        </td>
+                        <td className="num-col">
+                          <div className="btn-group" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => onMarkPaid(b)}
+                            >
+                              {isNeeds ? 'Done' : 'Paid'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => handleStartEdit(b)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-icon-danger"
+                              aria-label={`Delete ${b.name}`}
+                              onClick={() => {
+                                if (editingBillId === b.id) resetForm();
+                                onDeleteBill(b.id);
+                              }}
+                            >
+                              <TrashIcon size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (() => {
+            const renderBillCard = (b: Bill) => {
+              const daysLeft = daysBetweenIso(today, b.dueDate);
+              const itemMonth = b.dueDate.slice(0, 7);
+              const toneClass = isNeeds
+                ? itemMonth < thisMonthKey
+                  ? 'bill-card--bad'
+                  : itemMonth === thisMonthKey
+                    ? 'bill-card--warn'
+                    : ''
+                : daysLeft <= 0
+                  ? 'bill-card--bad'
+                  : daysLeft <= 3
+                    ? 'bill-card--warn'
+                    : '';
+
+              const statusBadge = isNeeds ? (
+                itemMonth < thisMonthKey ? (
+                  <span className="badge badge-bad">Pending</span>
+                ) : itemMonth === thisMonthKey ? (
+                  <span className="badge badge-warn">This Month</span>
                 ) : (
                   <span className="badge">Upcoming</span>
-                );
+                )
+              ) : daysLeft < 0 ? (
+                <span className="badge badge-bad">Overdue by {Math.abs(daysLeft)}d</span>
+              ) : daysLeft === 0 ? (
+                <span className="badge badge-bad">Due today</span>
+              ) : daysLeft <= 3 ? (
+                <span className="badge badge-warn">Due in {daysLeft}d</span>
+              ) : (
+                <span className="badge">Upcoming</span>
+              );
 
-                return (
-                  <div key={b.id} className="list-item list-item-row">
-                    <div className="list-item-main">
-                      <div className="btn-group" style={{ gap: 8 }}>
-                        <strong>{b.name}</strong>
-                        <span className="badge">{b.category}</span>
-                        {statusBadge}
-                      </div>
-                      <div className="muted tabular-nums">
-                        {isNeeds
-                          ? `For ${formatMonthLabel(b.dueDate)}`
-                          : `Due ${formatDate(b.dueDate, settings.dateFormat)}`}{' '}
-                        · {formatBillRepeat(b.repeat)}
-                      </div>
-                    </div>
-                    <div className="list-item-actions">
-                      <strong className="tabular-nums">
+              return (
+                <article key={b.id} className={`bill-card ${toneClass}`}>
+                  <div className="bill-card-meta">
+                    <div className="bill-card-top">
+                      <span className="bill-card-name">{b.name}</span>
+                      <span className="bill-card-amount">
                         {formatMoney(b.amountMinor, settings.currencySymbol)}
-                      </strong>
+                      </span>
+                    </div>
+                    <div className="btn-group" style={{ gap: 6 }}>
+                      <span className="badge">{b.category}</span>
+                      {statusBadge}
+                    </div>
+                    <div className="caption tabular-nums">
+                      {isNeeds
+                        ? `For ${formatMonthLabel(b.dueDate)}`
+                        : `Due ${formatDate(b.dueDate, settings.dateFormat)}`}{' '}
+                      · {formatBillRepeat(b.repeat)}
+                    </div>
+                  </div>
+
+                  <div className="bill-card-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onMarkPaid(b)}
+                    >
+                      <CheckIcon size={15} />
+                      <span>{isNeeds ? 'Mark Done' : 'Mark Paid'}</span>
+                    </button>
+                    <div className="btn-group" style={{ gap: 4 }}>
                       <button
                         type="button"
-                        className="btn btn-secondary btn-nowrap"
-                        onClick={() => onMarkPaid(b)}
-                      >
-                        {isNeeds ? 'Mark Done' : 'Mark Paid'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-nowrap"
+                        className="btn btn-ghost btn-sm"
                         onClick={() => handleStartEdit(b)}
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        className="btn btn-danger-outline btn-nowrap"
+                        className="btn btn-icon-danger"
+                        aria-label={`Delete ${b.name}`}
                         onClick={() => {
                           if (editingBillId === b.id) resetForm();
                           onDeleteBill(b.id);
                         }}
                       >
-                        Delete
+                        <TrashIcon size={16} />
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </article>
+              );
+            };
+
+            const groups: { title: string; items: Bill[] }[] =
+              layoutMode === 'category'
+                ? Array.from(
+                    activeBills.reduce((map, b) => {
+                      const list = map.get(b.category) ?? [];
+                      list.push(b);
+                      map.set(b.category, list);
+                      return map;
+                    }, new Map<string, Bill[]>()),
+                  ).map(([cat, items]) => ({ title: cat, items }))
+                : isNeeds
+                  ? [
+                      {
+                        title: 'Pending / Overdue',
+                        items: activeBills.filter((b) => b.dueDate.slice(0, 7) < thisMonthKey),
+                      },
+                      {
+                        title: 'This Month',
+                        items: activeBills.filter((b) => b.dueDate.slice(0, 7) === thisMonthKey),
+                      },
+                      {
+                        title: 'Upcoming',
+                        items: activeBills.filter((b) => b.dueDate.slice(0, 7) > thisMonthKey),
+                      },
+                    ].filter((g) => g.items.length > 0)
+                  : [
+                      {
+                        title: 'Action Needed (Overdue & Today)',
+                        items: activeBills.filter((b) => daysBetweenIso(today, b.dueDate) <= 0),
+                      },
+                      {
+                        title: 'Due Soon (Next 3 Days)',
+                        items: activeBills.filter((b) => {
+                          const d = daysBetweenIso(today, b.dueDate);
+                          return d > 0 && d <= 3;
+                        }),
+                      },
+                      {
+                        title: 'Upcoming',
+                        items: activeBills.filter((b) => daysBetweenIso(today, b.dueDate) > 3),
+                      },
+                    ].filter((g) => g.items.length > 0);
+
+            return (
+              <div className="stack-lg">
+                {groups.map((group) => {
+                  const groupTotal = group.items.reduce((sum, b) => sum + b.amountMinor, 0);
+                  return (
+                    <div key={group.title} className="bills-group">
+                      <div className="bills-group-header">
+                        <span className="bills-group-title">
+                          {group.title} · {group.items.length}
+                        </span>
+                        <span className="muted tabular-nums" style={{ fontWeight: 600 }}>
+                          {formatMoney(groupTotal, settings.currencySymbol)}
+                        </span>
+                      </div>
+                      <div className="bills-card-grid">{group.items.map(renderBillCard)}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {scheduledRecurring.length > 0 && (
             <div className="stack-tight">

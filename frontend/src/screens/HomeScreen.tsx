@@ -4,7 +4,6 @@ import { ActionButton, Badge, Card, Field, type BadgeTone } from '../components/
 import {
   BillsIcon,
   DailySpendIcon,
-  FoodIcon,
   PetrolIcon,
   PlusIcon,
   SettingsIcon,
@@ -17,7 +16,6 @@ import {
   daysBetweenIso,
   formatMoney,
   getActivePaydayCycle,
-  getFoodBudgetStatus,
   getMyBalanceSummary,
   getPetrolSummary,
   parseMajorToMinor,
@@ -40,7 +38,6 @@ type HomeNavTarget =
   | 'dashboard'
   | 'spend'
   | 'add-money'
-  | 'food'
   | 'petrol'
   | 'bills'
   | 'wishlist'
@@ -242,7 +239,6 @@ export function HomeScreen({
     }));
   };
 
-  const foodStatus = getFoodBudgetStatus(settings.foodBudgetMinor, cycle, spends, today);
   const petrolSummary = getPetrolSummary(petrolExpenses, cycle, today);
   const unpaidBillsCount = bills.filter((b) => !b.isPaid).length;
   const pendingWishlistCount = wishlistItems.filter((w) => !w.isPurchased).length;
@@ -287,16 +283,6 @@ export function HomeScreen({
       title: 'Bills',
       caption: unpaidBillsCount > 0 ? `${unpaidBillsCount} unpaid` : 'All clear',
       onClick: () => onNavigate('bills'),
-    },
-    {
-      id: 'food',
-      icon: <FoodIcon size={18} />,
-      title: 'Food Budget',
-      caption:
-        foodStatus.allocatedMinor === 0
-          ? 'Not set'
-          : `${formatMoney(foodStatus.remainingMinor, settings.currencySymbol)} left`,
-      onClick: () => onNavigate('food'),
     },
     {
       id: 'petrol',

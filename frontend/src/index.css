@@ -2469,6 +2469,102 @@ textarea {
   color: var(--on-primary);
 }
 
+/* ==========================================================================
+   Bills Urgency Card Grid
+   ========================================================================== */
+
+.bills-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bills-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bills-group-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.bills-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.bill-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.bill-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--border);
+  box-shadow: var(--shadow-subtle);
+}
+
+.bill-card--bad {
+  border-left: 3.5px solid var(--error);
+}
+
+.bill-card--warn {
+  border-left: 3.5px solid var(--warning);
+}
+
+.bill-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bill-card-name {
+  font-weight: 700;
+  font-size: 0.96rem;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.bill-card-amount {
+  font-weight: 800;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bill-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bill-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* Responsive Visibility Helpers */
 .desktop-only { display: none; }
 .mobile-only { display: block; }

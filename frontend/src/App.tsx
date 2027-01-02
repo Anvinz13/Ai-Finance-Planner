@@ -9,7 +9,6 @@ import {
   CloseIcon,
   CoachIcon,
   DailySpendIcon,
-  FoodIcon,
   GoalsIcon,
   HomeIcon,
   MenuIcon,
@@ -61,9 +60,6 @@ const BillsScreen = lazy(() =>
 const CoachScreen = lazy(() =>
   import('./screens/CoachScreen').then((m) => ({ default: m.CoachScreen })),
 );
-const FoodBudgetScreen = lazy(() =>
-  import('./screens/FoodBudgetScreen').then((m) => ({ default: m.FoodBudgetScreen })),
-);
 const GoalsScreen = lazy(() =>
   import('./screens/GoalsScreen').then((m) => ({ default: m.GoalsScreen })),
 );
@@ -86,8 +82,6 @@ import type {
   BillRepeat,
   DailyLimitOverride,
   FoodBill,
-  FoodBillLineItem,
-  FoodMenuItem,
   MoneyAddition,
   MoneyAdditionBucket,
   PaydayCycle,
@@ -107,7 +101,6 @@ import type {
 type Screen =
   | 'home'
   | 'dashboard'
-  | 'food'
   | 'spend'
   | 'add-money'
   | 'petrol'
@@ -125,7 +118,6 @@ type Screen =
 const VALID_SCREENS = new Set<Screen>([
   'home',
   'dashboard',
-  'food',
   'spend',
   'add-money',
   'petrol',
@@ -184,7 +176,6 @@ const SCREEN_ICONS: Record<Screen, ReactNode> = {
   needs: <NeedsIcon size={18} />,
   goals: <GoalsIcon size={18} />,
   coach: <CoachIcon size={18} />,
-  food: <FoodIcon size={18} />,
   petrol: <PetrolIcon size={18} />,
   daily: <DailySpendIcon size={18} />,
   report: <ReportIcon size={18} />,
@@ -216,7 +207,6 @@ const NAV_GROUPS: { label: string; items: { id: Screen; label: string }[] }[] = 
   {
     label: 'Trackers & Tools',
     items: [
-      { id: 'food', label: 'Food Budget' },
       { id: 'petrol', label: 'Petrol Expense' },
       { id: 'vehicle-care', label: 'Vehicle Care' },
       { id: 'coach', label: 'Money Coach' },
@@ -235,7 +225,6 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
   { id: 'add-money', label: 'Add Money' },
   { id: 'needs', label: 'Needs' },
   { id: 'wishlist', label: 'Wishlist' },
-  { id: 'food', label: 'Food Budget' },
   { id: 'petrol', label: 'Petrol Expense' },
   { id: 'vehicle-care', label: 'Vehicle Care' },
   { id: 'coach', label: 'Money Coach' },
@@ -245,7 +234,6 @@ const MORE_SHEET_NAV: { id: Screen; label: string }[] = [
 const SCREEN_TITLES: Record<Screen, string> = {
   home: "Today's Overview",
   dashboard: 'Dashboard',
-  food: 'Food Budget & Bills',
   spend: 'Log Spend',
   'add-money': 'Add Money Received',
   petrol: 'Petrol Expense',
@@ -317,7 +305,6 @@ export function App() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [goals, setGoals] = useState<SavingGoal[]>([]);
   const [overrides, setOverrides] = useState<DailyLimitOverride[]>([]);
-  const [foodMenuItems, setFoodMenuItems] = useState<FoodMenuItem[]>([]);
   const [foodBills, setFoodBills] = useState<FoodBill[]>([]);
   const [petrolExpenses, setPetrolExpenses] = useState<PetrolExpense[]>([]);
   const [moneyAdditions, setMoneyAdditions] = useState<MoneyAddition[]>([]);
@@ -334,7 +321,6 @@ export function App() {
     setBills(snap.bills);
     setGoals(snap.savingGoals);
     setOverrides(snap.dailyLimitOverrides);
-    setFoodMenuItems(snap.foodMenuItems);
     setFoodBills(snap.foodBills);
     setPetrolExpenses(snap.petrolExpenses);
     setMoneyAdditions(snap.moneyAdditions);
@@ -1021,145 +1007,6 @@ export function App() {
     void runSync();
   };
 
-  const handleAllocateFoodBudget = async (foodBudgetMinor: number) => {
-    await handleSaveSettings({
-      ...settings,
-      foodBudgetMinor,
-      updatedAtUtc: new Date().toISOString(),
-    });
-  };
-
-  const handleAddFoodMenuItem = async (input: {
-    name: string;
-    category: string;
-    priceMinor: number;
-  }) => {
-    const item: FoodMenuItem = {
-      id: crypto.randomUUID(),
-      name: input.name,
-      category: input.category,
-      priceMinor: input.priceMinor,
-      updatedAtUtc: new Date().toISOString(),
-      isDeleted: false,
-    };
-    setFoodMenuItems((prev) => [...prev, item]);
-    await saveLocalRecord('foodMenuItems', item);
-    showToast(`Added "${input.name}" to menu`, 'good', {
-      label: 'Undo',
-      onClick: () => {
-        setFoodMenuItems((prev) => prev.filter((i) => i.id !== item.id));
-        void saveLocalRecord('foodMenuItems', {
-          ...item,
-          isDeleted: true,
-          updatedAtUtc: new Date().toISOString(),
-        });
-        showToast('Menu item undone', 'info');
-        void runSync();
-      },
-    });
-    void runSync();
-  };
-
-  const handleDeleteFoodMenuItem = async (id: string) => {
-    const target = foodMenuItems.find((i) => i.id === id);
-    if (!target) return;
-    setFoodMenuItems((prev) => prev.filter((i) => i.id !== id));
-    await saveLocalRecord('foodMenuItems', {
-      ...target,
-      isDeleted: true,
-      updatedAtUtc: new Date().toISOString(),
-    });
-    void runSync();
-  };
-
-  const handleGenerateFoodBill = (input: {
-    items: FoodBillLineItem[];
-    totalAmountMinor: number;
-    bucket: SpendBucket;
-    note: string | null;
-  }): FoodBill => {
-    const now = new Date().toISOString();
-    const today = todayIso();
-    const billNumber = `FB-${String(foodBills.length + 101)}`;
-    const summaryItems = input.items.map((i) => `${i.name} ×${i.quantity}`).join(', ');
-    const spendNote = input.note ? `${billNumber}: ${summaryItems} (${input.note})` : `${billNumber}: ${summaryItems}`;
-
-    const spend: SpendEntry = {
-      id: crypto.randomUUID(),
-      paydayCycleId: activeCycle?.id ?? null,
-      amountMinor: input.totalAmountMinor,
-      bucket: input.bucket,
-      category: 'Food',
-      note: spendNote,
-      spendDate: today,
-      isNoSpend: false,
-      createdAtUtc: now,
-      updatedAtUtc: now,
-      isDeleted: false,
-    };
-
-    const bill: FoodBill = {
-      id: crypto.randomUUID(),
-      billNumber,
-      itemsJson: JSON.stringify(input.items),
-      totalAmountMinor: input.totalAmountMinor,
-      bucket: input.bucket,
-      billDate: today,
-      note: input.note,
-      spendEntryId: spend.id,
-      paydayCycleId: activeCycle?.id ?? null,
-      createdAtUtc: now,
-      updatedAtUtc: now,
-      isDeleted: false,
-    };
-
-    setSpends((prev) => [spend, ...prev]);
-    setFoodBills((prev) => [bill, ...prev]);
-    void Promise.all([
-      saveLocalRecord('spendEntries', spend),
-      saveLocalRecord('foodBills', bill),
-    ]).then(() => void runSync());
-
-    showToast(`Food bill ${billNumber} generated`, 'good', {
-      label: 'Undo',
-      onClick: () => {
-        const undoNow = new Date().toISOString();
-        setFoodBills((prev) => prev.filter((b) => b.id !== bill.id));
-        setSpends((prev) => prev.filter((s) => s.id !== spend.id));
-        void Promise.all([
-          saveLocalRecord('foodBills', { ...bill, isDeleted: true, updatedAtUtc: undoNow }),
-          saveLocalRecord('spendEntries', { ...spend, isDeleted: true, updatedAtUtc: undoNow }),
-        ]).then(() => void runSync());
-        showToast('Food bill undone', 'info');
-      },
-    });
-
-    return bill;
-  };
-
-  const handleDeleteFoodBill = async (bill: FoodBill) => {
-    const now = new Date().toISOString();
-    setFoodBills((prev) => prev.filter((b) => b.id !== bill.id));
-    await saveLocalRecord('foodBills', {
-      ...bill,
-      isDeleted: true,
-      updatedAtUtc: now,
-    });
-
-    if (bill.spendEntryId) {
-      const linkedSpend = spends.find((s) => s.id === bill.spendEntryId);
-      if (linkedSpend) {
-        setSpends((prev) => prev.filter((s) => s.id !== linkedSpend.id));
-        await saveLocalRecord('spendEntries', {
-          ...linkedSpend,
-          isDeleted: true,
-          updatedAtUtc: now,
-        });
-      }
-    }
-    void runSync();
-  };
-
   const handleAddPetrolExpense = async (input: {
     amountMinor: number;
     liters: number | null;
@@ -1575,7 +1422,6 @@ export function App() {
         ['bills', 'Bills & Due Dates', 'rent emi recharge'],
         ['needs', 'Needs', 'groceries essentials household health'],
         ['goals', 'Saving Goals', 'target savings'],
-        ['food', 'Food Budget & Bills', 'meals restaurant menu'],
         ['petrol', 'Petrol Expense', 'fuel mileage odometer'],
         ['vehicle-care', 'Vehicle Care', 'service oil insurance puc maintenance'],
         ['wishlist', 'Shopping Wishlist', 'planned buy shopping wishlist'],
@@ -1921,21 +1767,6 @@ export function App() {
             }
             onStartPaydayWizard={openPaydayWizard}
             onNavigate={(target) => setScreen(target)}
-          />
-        )}
-
-        {screen === 'food' && (
-          <FoodBudgetScreen
-            settings={settings}
-            activeCycle={activeCycle}
-            spends={spends}
-            menuItems={foodMenuItems}
-            foodBills={foodBills}
-            onAllocateBudget={(m) => void handleAllocateFoodBudget(m)}
-            onAddMenuItem={(item) => void handleAddFoodMenuItem(item)}
-            onDeleteMenuItem={(id) => void handleDeleteFoodMenuItem(id)}
-            onGenerateBill={(input) => handleGenerateFoodBill(input)}
-            onDeleteBill={(bill) => void handleDeleteFoodBill(bill)}
           />
         )}
 
