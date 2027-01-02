@@ -176,6 +176,9 @@ export function HomeScreen({
   }, [checkState]);
 
   const myBalance = getMyBalanceSummary(initialBalance, cycles, activeSpends, moneyAdditions, today);
+  const spentTodayMinor = activeSpends
+    .filter((s) => !s.isNoSpend && s.spendDate === today)
+    .reduce((sum, s) => sum + s.amountMinor, 0);
 
   const handleSetInitialBalance = (e: React.FormEvent) => {
     e.preventDefault();
@@ -356,21 +359,28 @@ export function HomeScreen({
           </form>
         ) : (
           <div className="stack">
-            <div className="stack-tight">
-              <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
-                <span className="kpi-label">My Balance</span>
-                <Badge tone={balanceStatusBadge.tone}>{balanceStatusBadge.label}</Badge>
+            <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
+              <div className="stack-tight">
+                <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
+                  <span className="kpi-label">My Balance</span>
+                  <Badge tone={balanceStatusBadge.tone}>{balanceStatusBadge.label}</Badge>
+                </div>
+                <div
+                  className="big-number"
+                  style={myBalance.balanceMinor < 0 ? { color: 'var(--error)' } : undefined}
+                >
+                  {formatMoney(myBalance.balanceMinor, sym)}
+                </div>
               </div>
-              <div
-                className="big-number"
-                style={myBalance.balanceMinor < 0 ? { color: 'var(--error)' } : undefined}
-              >
-                {formatMoney(myBalance.balanceMinor, sym)}
+
+              <div className="stack-tight" style={{ textAlign: 'right', marginLeft: 'auto' }}>
+                <span className="kpi-label">Spent Today</span>
+                <div className="kpi-value">{formatMoney(spentTodayMinor, sym)}</div>
               </div>
-              <p className="muted" style={{ margin: 0 }}>
-                Updates automatically with spends, added money, and payday salary on your pay date.
-              </p>
             </div>
+            <p className="muted" style={{ margin: 0 }}>
+              Updates automatically with spends, added money, and payday salary on your pay date.
+            </p>
 
             <div className="btn-group">
               <ActionButton

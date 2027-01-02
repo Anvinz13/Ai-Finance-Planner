@@ -238,9 +238,26 @@ export function HomeScreen() {
         </View>
         {myBalance.isConfigured && !editingInitBal ? (
           <>
-            <Text style={[TYPOGRAPHY.kpiValue, { color: palette.text }]}>
-              {formatMoney(myBalance.balanceMinor, sym)}
-            </Text>
+            <View style={styles.balanceRow}>
+              <View style={styles.balanceCol}>
+                <Text
+                  style={[
+                    TYPOGRAPHY.kpiValue,
+                    { color: myBalance.balanceMinor < 0 ? palette.error : palette.text },
+                  ]}
+                >
+                  {formatMoney(myBalance.balanceMinor, sym)}
+                </Text>
+              </View>
+              <View style={styles.spentTodayCol}>
+                <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
+                  Spent Today
+                </Text>
+                <Text style={[TYPOGRAPHY.kpiValue, { color: palette.text }]}>
+                  {formatMoney(todayLimit.spentTodayMinor, sym)}
+                </Text>
+              </View>
+            </View>
             <Text style={[TYPOGRAPHY.caption, { color: palette.textMuted }]}>
               Salary +{formatMoney(myBalance.salaryAddedMinor, sym)} · Added +
               {formatMoney(myBalance.moneyAddedMinor, sym)} · Spent −
@@ -361,6 +378,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  balanceCol: {
+    flexShrink: 1,
+  },
+  spentTodayCol: {
+    alignItems: 'flex-end',
   },
   heroActions: {
     flexDirection: 'row',
