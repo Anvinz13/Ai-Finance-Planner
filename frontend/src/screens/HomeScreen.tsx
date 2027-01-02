@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BalanceVerifyModal } from '../components/BalanceVerifyModal';
+import { ActionButton, Badge, Card, Field, type BadgeTone } from '../components/ui';
 import {
   BillsIcon,
   DailySpendIcon,
@@ -132,6 +133,7 @@ interface Props {
   vehicleCareRecords: VehicleCareRecord[];
   onNavigate: (target: HomeNavTarget) => void;
   onReconcileBalance: (input: { diffMinor: number }) => Promise<void>;
+  onAddSalary: (input: { amountMinor: number }) => Promise<void>;
   onShowToast: (message: string) => void;
 }
 
@@ -146,6 +148,7 @@ export function HomeScreen({
   vehicleCareRecords,
   onNavigate,
   onReconcileBalance,
+  onAddSalary,
   onShowToast,
 }: Props) {
   const today = todayIso();
@@ -162,6 +165,10 @@ export function HomeScreen({
 
   const [checkState, setCheckState] = useState<BalanceCheckState>(() => loadBalanceCheckState());
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [salaryFormOpen, setSalaryFormOpen] = useState(false);
+  const [salaryInputText, setSalaryInputText] = useState('');
+  const [salaryInputError, setSalaryInputError] = useState('');
+  const [salarySubmitting, setSalarySubmitting] = useState(false);
 
   useEffect(() => {
     saveInitialBalance(initialBalance);
@@ -208,15 +215,15 @@ export function HomeScreen({
     return daysBetweenIso(initialBalance.setDate, today) >= CHECK_INTERVAL_DAYS;
   })();
 
-  const balanceStatusBadge = (() => {
-    if (!myBalance.isConfigured) return { label: 'Setup needed', cls: 'badge badge-warn' };
-    if (!checkState.lastVerifiedDate) return { label: 'Unverified', cls: 'badge badge-warn' };
+  const balanceStatusBadge: { label: string; tone: BadgeTone } = (() => {
+    if (!myBalance.isConfigured) return { label: 'Setup needed', tone: 'warn' };
+    if (!checkState.lastVerifiedDate) return { label: 'Unverified', tone: 'warn' };
     const daysAgo = daysBetweenIso(checkState.lastVerifiedDate, today);
-    if (daysAgo <= 0) return { label: 'Verified today', cls: 'badge badge-good' };
+    if (daysAgo <= 0) return { label: 'Verified today', tone: 'good' };
     if (daysAgo < CHECK_INTERVAL_DAYS) {
-      return { label: `Verified ${daysAgo}d ago`, cls: 'badge badge-good' };
+      return { label: `Verified ${daysAgo}d ago`, tone: 'good' };
     }
-    return { label: 'Check due', cls: 'badge badge-warn' };
+    return { label: 'Check due', tone: 'warn' };
   })();
 
   const markVerified = (verifiedBalanceMinor: number, toastText?: string) => {
@@ -329,13 +336,13 @@ export function HomeScreen({
 
   return (
     <div className="stack-lg">
-      <section className="card card-hero" aria-label="My Balance">
+      <Card hero ariaLabel="My Balance">
         {!myBalance.isConfigured ? (
           <form className="stack" onSubmit={handleSetInitialBalance} noValidate>
             <div className="stack-tight">
               <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
                 <span className="kpi-label">My Balance</span>
-                <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+                <Badge tone={balanceStatusBadge.tone}>{balanceStatusBadge.label}</Badge>
               </div>
               <p className="muted" style={{ margin: 0 }}>
                 Enter your current balance to start tracking. Your payday salary and any money you
@@ -344,36 +351,29 @@ export function HomeScreen({
             </div>
 
             <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <div className="field" style={{ flex: '1 1 200px' }}>
-                <label htmlFor="initial-balance-input">
-                  Current Balance ({sym})
-                </label>
-                <input
-                  id="initial-balance-input"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="e.g. 5000"
-                  value={initialInputText}
-                  onChange={(e) => setInitialInputText(e.target.value)}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary">
+              <Field
+                id="initial-balance-input"
+                label={`Current Balance (${sym})`}
+                unitPrefix={sym}
+                type="text"
+                inputMode="decimal"
+                placeholder="e.g. 5000"
+                value={initialInputText}
+                error={initialInputError || undefined}
+                onChange={(e) => setInitialInputText(e.target.value)}
+                wrapperClassName="flex-grow-field"
+              />
+              <ActionButton type="submit" variant="primary">
                 Set Balance
-              </button>
+              </ActionButton>
             </div>
-
-            {initialInputError && (
-              <div className="banner banner-bad" role="alert">
-                {initialInputError}
-              </div>
-            )}
           </form>
         ) : (
           <div className="stack">
             <div className="stack-tight">
               <div className="row" style={{ justifyContent: 'flex-start', gap: 8 }}>
                 <span className="kpi-label">My Balance</span>
-                <span className={balanceStatusBadge.cls}>{balanceStatusBadge.label}</span>
+                <Badge tone={balanceStatusBadge.tone}>{balanceStatusBadge.label}</Badge>
               </div>
               <div
                 className="big-number"
@@ -381,37 +381,101 @@ export function HomeScreen({
               >
                 {formatMoney(myBalance.balanceMinor, sym)}
               </div>
-              <p className="muted">
+              <p className="muted" style={{ margin: 0 }}>
                 Updates automatically with spends, added money, and payday salary on your pay date.
               </p>
             </div>
 
             <div className="btn-group">
-              <button
-                type="button"
-                className="btn btn-primary"
+              <ActionButton
+                variant="primary"
+                icon={<PlusIcon size={16} />}
                 onClick={() => onNavigate('spend')}
               >
-                + Log Spend
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => onNavigate('add-money')}
-              >
+                Log Spend
+              </ActionButton>
+              <ActionButton onClick={() => onNavigate('add-money')}>
                 + Add Money
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setVerifyModalOpen(true)}
+              </ActionButton>
+              <ActionButton
+                onClick={() => {
+                  setSalaryFormOpen((prev) => {
+                    const next = !prev;
+                    if (next && !salaryInputText && cycle && cycle.salaryMinor > 0) {
+                      setSalaryInputText((cycle.salaryMinor / 100).toString());
+                    }
+                    setSalaryInputError('');
+                    return next;
+                  });
+                }}
               >
+                Salary Added
+              </ActionButton>
+              <ActionButton variant="ghost" onClick={() => setVerifyModalOpen(true)}>
                 Verify Balance
-              </button>
+              </ActionButton>
             </div>
+
+            {salaryFormOpen && (
+              <form
+                className="subcard"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const amountMinor = parseMajorToMinor(salaryInputText);
+                  if (amountMinor <= 0) {
+                    setSalaryInputError('Enter a salary amount greater than 0.');
+                    return;
+                  }
+                  setSalaryInputError('');
+                  setSalarySubmitting(true);
+                  try {
+                    await onAddSalary({ amountMinor });
+                    setSalaryFormOpen(false);
+                    setSalaryInputText('');
+                  } finally {
+                    setSalarySubmitting(false);
+                  }
+                }}
+                noValidate
+              >
+                <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <Field
+                    id="salary-added-input"
+                    label={`Salary Received Today (${sym})`}
+                    unitPrefix={sym}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    placeholder="e.g. 25000"
+                    value={salaryInputText}
+                    error={salaryInputError || undefined}
+                    onChange={(e) => {
+                      setSalaryInputText(e.target.value);
+                      if (salaryInputError) setSalaryInputError('');
+                    }}
+                    wrapperClassName="flex-grow-field"
+                  />
+                  <div className="btn-group">
+                    <ActionButton type="submit" variant="primary" loading={salarySubmitting}>
+                      Add Salary
+                    </ActionButton>
+                    <ActionButton
+                      variant="ghost"
+                      onClick={() => {
+                        setSalaryFormOpen(false);
+                        setSalaryInputError('');
+                      }}
+                    >
+                      Cancel
+                    </ActionButton>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         )}
-      </section>
+      </Card>
 
       {isCheckDue && myBalance.isConfigured && (
         <section className="banner banner-info" aria-label="Periodic balance verification prompt">

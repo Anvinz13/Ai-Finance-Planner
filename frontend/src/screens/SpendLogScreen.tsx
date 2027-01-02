@@ -454,30 +454,12 @@ export function SpendLogScreen({
           </button>
         </section>
       ) : (
-        <form className="card" onSubmit={handleSave} noValidate>
+        <form className="card stack" onSubmit={handleSave} noValidate>
           <div className="row">
             <div>
               <h2 className="h3">Quick Spend Log</h2>
               <div className="muted">Tap a category or use a 1-tap template below</div>
             </div>
-            {isFood && (
-            <div className="field">
-              <span className="field-label">Meal (optional)</span>
-              <div className="segmented" role="group" aria-label="Meal option">
-                {FOOD_MEAL_OPTIONS.map((meal) => (
-                  <button
-                    key={meal}
-                    type="button"
-                    className={`segmented-btn ${foodMeal === meal ? 'active' : ''}`}
-                    aria-pressed={foodMeal === meal}
-                    onClick={() => setFoodMeal((prev) => (prev === meal ? null : meal))}
-                  >
-                    {meal}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {isPetrol && (
               <button type="button" className="btn" onClick={onOpenPetrolScreen}>

@@ -295,13 +295,21 @@ export function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'good') => {
-    const id = crypto.randomUUID();
-    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
+  const showToast = useCallback(
+    (
+      text: string,
+      tone: ToastMessage['tone'] = 'good',
+      action?: ToastMessage['action'],
+    ) => {
+      const id = crypto.randomUUID();
+      const durationMs = action ? 5000 : 3200;
+      setToasts((prev) => [...prev.slice(-2), { id, text, tone, action }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+    },
+    [],
+  );
 
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [cycles, setCycles] = useState<PaydayCycle[]>([]);
@@ -489,6 +497,7 @@ export function App() {
     setSpends((prev) => [entry, ...prev]);
     await saveLocalRecord('spendEntries', entry);
 
+    let createdPetrol: PetrolExpense | null = null;
     if (input.category === 'Petrol') {
       const liters = input.petrolLiters ?? null;
       const pricePerLiterMinor =
@@ -509,12 +518,27 @@ export function App() {
         updatedAtUtc: now,
         isDeleted: false,
       };
+      createdPetrol = petrol;
       setPetrolExpenses((prev) => [petrol, ...prev]);
       await saveLocalRecord('petrolExpenses', petrol);
     }
 
     setScreen('home');
-    showToast(`${input.category} spend logged`);
+    showToast(`${input.category} spend logged`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        const undoNow = new Date().toISOString();
+        setSpends((prev) => prev.filter((s) => s.id !== entry.id));
+        void saveLocalRecord('spendEntries', { ...entry, isDeleted: true, updatedAtUtc: undoNow });
+        if (createdPetrol) {
+          const p = createdPetrol;
+          setPetrolExpenses((prev) => prev.filter((x) => x.id !== p.id));
+          void saveLocalRecord('petrolExpenses', { ...p, isDeleted: true, updatedAtUtc: undoNow });
+        }
+        showToast('Spend undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -535,7 +559,19 @@ export function App() {
     };
     setSpends((prev) => [entry, ...prev]);
     await saveLocalRecord('spendEntries', entry);
-    showToast('No Spend day recorded!');
+    showToast('No Spend day recorded!', 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setSpends((prev) => prev.filter((s) => s.id !== entry.id));
+        void saveLocalRecord('spendEntries', {
+          ...entry,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('No Spend undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -560,7 +596,19 @@ export function App() {
     };
     setSpendTemplates((prev) => [record, ...prev]);
     await saveLocalRecord('spendTemplates', record);
-    showToast(`Template "${input.name}" saved`);
+    showToast(`Template "${input.name}" saved`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setSpendTemplates((prev) => prev.filter((t) => t.id !== record.id));
+        void saveLocalRecord('spendTemplates', {
+          ...record,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('Template undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -670,7 +718,19 @@ export function App() {
     };
     setBills((prev) => [...prev, bill]);
     await saveLocalRecord('bills', bill);
-    showToast(`${kind === 'Need' ? 'Need' : 'Bill'} "${input.name}" added`);
+    showToast(`${kind === 'Need' ? 'Need' : 'Bill'} "${input.name}" added`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setBills((prev) => prev.filter((b) => b.id !== bill.id));
+        void saveLocalRecord('bills', {
+          ...bill,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast(`${kind === 'Need' ? 'Need' : 'Bill'} undone`, 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -787,7 +847,19 @@ export function App() {
     };
     setGoals((prev) => [...prev, goal]);
     await saveLocalRecord('savingGoals', goal);
-    showToast(`Goal "${input.name}" created`);
+    showToast(`Goal "${input.name}" created`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setGoals((prev) => prev.filter((g) => g.id !== goal.id));
+        void saveLocalRecord('savingGoals', {
+          ...goal,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('Goal undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -799,7 +871,19 @@ export function App() {
     };
     setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
     await saveLocalRecord('savingGoals', updated);
-    showToast(`Added savings to "${goal.name}"`);
+    showToast(`Added savings to "${goal.name}"`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        const reverted: SavingGoal = {
+          ...goal,
+          updatedAtUtc: new Date().toISOString(),
+        };
+        setGoals((prev) => prev.map((g) => (g.id === goal.id ? reverted : g)));
+        void saveLocalRecord('savingGoals', reverted);
+        showToast('Savings addition undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -960,6 +1044,19 @@ export function App() {
     };
     setFoodMenuItems((prev) => [...prev, item]);
     await saveLocalRecord('foodMenuItems', item);
+    showToast(`Added "${input.name}" to menu`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setFoodMenuItems((prev) => prev.filter((i) => i.id !== item.id));
+        void saveLocalRecord('foodMenuItems', {
+          ...item,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('Menu item undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -1022,6 +1119,20 @@ export function App() {
       saveLocalRecord('spendEntries', spend),
       saveLocalRecord('foodBills', bill),
     ]).then(() => void runSync());
+
+    showToast(`Food bill ${billNumber} generated`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        const undoNow = new Date().toISOString();
+        setFoodBills((prev) => prev.filter((b) => b.id !== bill.id));
+        setSpends((prev) => prev.filter((s) => s.id !== spend.id));
+        void Promise.all([
+          saveLocalRecord('foodBills', { ...bill, isDeleted: true, updatedAtUtc: undoNow }),
+          saveLocalRecord('spendEntries', { ...spend, isDeleted: true, updatedAtUtc: undoNow }),
+        ]).then(() => void runSync());
+        showToast('Food bill undone', 'info');
+      },
+    });
 
     return bill;
   };
@@ -1096,6 +1207,19 @@ export function App() {
     setPetrolExpenses((prev) => [petrol, ...prev]);
     await saveLocalRecord('spendEntries', spend);
     await saveLocalRecord('petrolExpenses', petrol);
+    showToast('Petrol expense logged', 'good', {
+      label: 'Undo',
+      onClick: () => {
+        const undoNow = new Date().toISOString();
+        setPetrolExpenses((prev) => prev.filter((p) => p.id !== petrol.id));
+        setSpends((prev) => prev.filter((s) => s.id !== spend.id));
+        void Promise.all([
+          saveLocalRecord('petrolExpenses', { ...petrol, isDeleted: true, updatedAtUtc: undoNow }),
+          saveLocalRecord('spendEntries', { ...spend, isDeleted: true, updatedAtUtc: undoNow }),
+        ]).then(() => void runSync());
+        showToast('Petrol expense undone', 'info');
+      },
+    });
     void runSync();
   };
 
@@ -1150,6 +1274,19 @@ export function App() {
     };
     setWishlistItems((prev) => [item, ...prev]);
     await saveLocalRecord('wishlistItems', item);
+    showToast(`Added "${input.name}" to wishlist`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setWishlistItems((prev) => prev.filter((w) => w.id !== item.id));
+        void saveLocalRecord('wishlistItems', {
+          ...item,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('Wishlist item undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -1263,6 +1400,20 @@ export function App() {
     setVehicleCareRecords((prev) => [record, ...prev]);
     await saveLocalRecord('spendEntries', spend);
     await saveLocalRecord('vehicleCareRecords', record);
+    showToast(`${input.serviceType} logged`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        const undoNow = new Date().toISOString();
+        setVehicleCareRecords((prev) => prev.filter((r) => r.id !== record.id));
+        setSpends((prev) => prev.filter((s) => s.id !== spend.id));
+        void Promise.all([
+          saveLocalRecord('vehicleCareRecords', { ...record, isDeleted: true, updatedAtUtc: undoNow }),
+          saveLocalRecord('spendEntries', { ...spend, isDeleted: true, updatedAtUtc: undoNow }),
+        ]).then(() => void runSync());
+        showToast('Vehicle care record undone', 'info');
+      },
+    });
+    void runSync();
     void runSync();
   };
 
@@ -1355,7 +1506,19 @@ export function App() {
 
     setMoneyAdditions((prev) => [addition, ...prev]);
     await saveLocalRecord('moneyAdditions', addition);
-    showToast(`Added money (${input.source})`);
+    showToast(`Added money (${input.source})`, 'good', {
+      label: 'Undo',
+      onClick: () => {
+        setMoneyAdditions((prev) => prev.filter((a) => a.id !== addition.id));
+        void saveLocalRecord('moneyAdditions', {
+          ...addition,
+          isDeleted: true,
+          updatedAtUtc: new Date().toISOString(),
+        });
+        showToast('Money addition undone', 'info');
+        void runSync();
+      },
+    });
     void runSync();
   };
 
@@ -1725,6 +1888,16 @@ export function App() {
             vehicleCareRecords={vehicleCareRecords}
             onNavigate={(target) => setScreen(target)}
             onReconcileBalance={handleReconcileBalance}
+            onAddSalary={async ({ amountMinor }) => {
+              await handleAddMoney({
+                amountMinor,
+                source: 'Salary',
+                fromPerson: null,
+                bucket: 'Needs',
+                receivedDate: todayIso(),
+                note: 'Salary added',
+              });
+            }}
             onShowToast={showToast}
           />
         )}

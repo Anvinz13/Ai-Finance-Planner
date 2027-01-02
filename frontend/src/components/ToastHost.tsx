@@ -4,6 +4,10 @@ export interface ToastMessage {
   id: string;
   text: string;
   tone: 'good' | 'bad' | 'info';
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
 interface Props {
@@ -36,14 +40,28 @@ export function ToastHost({ toasts, onDismiss }: Props) {
             )}
             <span>{toast.text}</span>
           </span>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => onDismiss(toast.id)}
-            aria-label="Dismiss notification"
-          >
-            <CloseIcon size={18} />
-          </button>
+          <span className="toast-actions">
+            {toast.action && (
+              <button
+                type="button"
+                className="btn btn-sm toast-undo-btn"
+                onClick={() => {
+                  toast.action?.onClick();
+                  onDismiss(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => onDismiss(toast.id)}
+              aria-label="Dismiss notification"
+            >
+              <CloseIcon size={18} />
+            </button>
+          </span>
         </div>
       ))}
     </div>
